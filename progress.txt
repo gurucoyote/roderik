@@ -2,3 +2,4 @@
 2026-01-29: Added REPL dispatcher (no Cobra pre-run per line), extracted cleanup helper, updated main.go; gofmt.
 2026-01-29: Added REPL runner + MCP lazy init test fixes; cache-and-test.sh passes.
 2026-01-29: Closed roderik-w49 after init/refactor + REPL changes; tests via cache-and-test.sh.
+2026-01-29: Created roderik-vls (REPL lazy-init test) and roderik-212 (REPL registry), added dep roderik-212 -> roderik-vls.
