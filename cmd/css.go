@@ -36,7 +36,3 @@ var ComputedStyleCmd = &cobra.Command{
 		fmt.Println(PrettyFormat(styles.Value))
 	},
 }
-
-func init() {
-	RootCmd.AddCommand(ComputedStyleCmd)
-}

@@ -160,9 +160,6 @@ var markdownCmd = &cobra.Command{
 
 func init() {
 	quaxCmd.Flags().BoolVarP(&OutputJson, "json", "j", false, "Output JSON format")
-	RootCmd.AddCommand(quaxCmd)
-	RootCmd.AddCommand(pickCmd)
-	RootCmd.AddCommand(markdownCmd)
 }
 
 var pickCmd = &cobra.Command{

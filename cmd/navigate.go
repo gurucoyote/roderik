@@ -261,23 +261,6 @@ var PsCmd = &cobra.Command{
 	},
 }
 
-func init() {
-	RootCmd.AddCommand(SearchCmd)
-	RootCmd.AddCommand(FindCmd)
-	RootCmd.AddCommand(FirstCmd)
-	RootCmd.AddCommand(LastCmd)
-	RootCmd.AddCommand(NsCmd)
-	RootCmd.AddCommand(PsCmd)
-	RootCmd.AddCommand(WalkCmd)
-	RootCmd.AddCommand(ParentCmd)
-	RootCmd.AddCommand(ChildCmd)
-	RootCmd.AddCommand(HeadCmd)
-	RootCmd.AddCommand(BodyCmd)
-	RootCmd.AddCommand(ElemCmd)
-	RootCmd.AddCommand(NextCmd)
-	RootCmd.AddCommand(PrevCmd)
-}
-
 var WalkCmd = &cobra.Command{
 	Use:   "walk",
 	Short: "Walk to the next element for a number of steps",

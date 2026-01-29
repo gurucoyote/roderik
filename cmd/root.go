@@ -1585,7 +1585,4 @@ func init() {
 		pf.NoOptDefVal = ""
 	}
 
-	RootCmd.AddCommand(ClearCmd)
-	RootCmd.AddCommand(ExitCmd)
-	RootCmd.AddCommand(ReloadCmd)
 }

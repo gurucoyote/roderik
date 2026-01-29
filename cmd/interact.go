@@ -71,12 +71,6 @@ var TypeCmd = &cobra.Command{
 	},
 }
 
-func init() {
-	RootCmd.AddCommand(ClickCmd)
-	RootCmd.AddCommand(RClickCmd)
-	RootCmd.AddCommand(TypeCmd)
-}
-
 func navigateViaHrefFallback(clickErr error) bool {
 	if Page == nil {
 		return false

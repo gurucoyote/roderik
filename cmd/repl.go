@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/chzyer/readline"
@@ -41,28 +42,25 @@ func executeREPLCommand(args []string) error {
 		return nil
 	}
 	name := strings.ToLower(args[0])
-	if replNeedsPage(name) {
-		_, err := withPage(func() (struct{}, error) {
-			return struct{}{}, executeREPLCobra(args)
-		})
-		return err
+	command, ok := replCommandFor(name)
+	if !ok {
+		return fmt.Errorf("unknown command: %s", name)
 	}
-	return executeREPLCobra(args)
+	if command.needsPage {
+		return replWithPage(func() error {
+			return command.run(args[1:])
+		})
+	}
+	return command.run(args[1:])
 }
 
 var replPrepareBrowserFunc = func() (*rod.Browser, error) {
 	return prepareBrowserFunc()
 }
 
-func executeREPLCobra(args []string) error {
-	origPre := RootCmd.PersistentPreRun
-	origPost := RootCmd.PersistentPostRun
-	RootCmd.PersistentPreRun = nil
-	RootCmd.PersistentPostRun = nil
-	defer func() {
-		RootCmd.PersistentPreRun = origPre
-		RootCmd.PersistentPostRun = origPost
-	}()
-	RootCmd.SetArgs(args)
-	return RootCmd.Execute()
+var replWithPage = func(fn func() error) error {
+	_, err := withPage(func() (struct{}, error) {
+		return struct{}{}, fn()
+	})
+	return err
 }

@@ -116,11 +116,3 @@ var XPathCmd = &cobra.Command{
 		fmt.Println(xpath)
 	},
 }
-
-func init() {
-	RootCmd.AddCommand(BoxCmd)
-	RootCmd.AddCommand(TextCmd)
-	RootCmd.AddCommand(HtmlCmd)
-	RootCmd.AddCommand(DescribeCmd)
-	RootCmd.AddCommand(XPathCmd)
-}

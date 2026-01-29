@@ -7,3 +7,6 @@
 2026-01-29: Closed roderik-vls after adding REPL lazy-init test and running cache-and-test.sh.
 2026-01-29: Added REPL registry + page gating; cache-and-test.sh passes.
 2026-01-29: Closed roderik-212 after REPL registry + page gating; cache-and-test.sh passes.
+2026-01-29: Claimed roderik-6jb to move REPL-only commands off Cobra; updated REPL registry dispatch and removed CLI registrations for REPL-only commands.
+2026-01-29: Claimed roderik-bn3; added REPL registry dispatch tests and test seam for page wrapper.
+2026-01-29: REPL registry tests added; go test ./cmd -run REPLRegistry passes.

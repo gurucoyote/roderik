@@ -36,5 +36,4 @@ var SetCmd = &cobra.Command{
 }
 
 func init() {
-	RootCmd.AddCommand(SetCmd)
 }
