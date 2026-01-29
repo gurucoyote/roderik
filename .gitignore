@@ -8,6 +8,7 @@ assets
 kai
 *json
 !docs/ai-profiles.example.json
+!.beads/*.json
 .cache
 roderik*
 .modcache/
