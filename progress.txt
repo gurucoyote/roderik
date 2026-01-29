@@ -13,3 +13,4 @@
 2026-01-29: Claimed roderik-yvy; decoupled REPL handlers from Cobra, updated registry + AI handler, go test ./cmd -run REPLRegistry passes.
 2026-01-29: Claimed roderik-nvj; added REPL help command and tests, go test ./cmd -run REPLRegistry passes.
 2026-01-29: Claimed roderik-aii and roderik-4ky; added REPL open command and richer help output with Short descriptions; go test ./cmd -run REPLRegistry passes.
+2026-01-29: Re-exposed CLI commands with optional URL params (html, quax, to_markdown) via Cobra.

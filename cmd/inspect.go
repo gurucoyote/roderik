@@ -37,6 +37,10 @@ var HtmlCmd = &cobra.Command{
 	},
 }
 
+func init() {
+	RootCmd.AddCommand(HtmlCmd)
+}
+
 var DescribeCmd = &cobra.Command{
 	Use:   "describe",
 	Short: "Describe the current element as a JSON string",
