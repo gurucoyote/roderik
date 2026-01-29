@@ -5,10 +5,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/go-rod/rod"
-	"github.com/go-rod/rod/lib/proto"
 	"github.com/spf13/cobra"
 )
 
@@ -16,14 +14,8 @@ var ClickCmd = &cobra.Command{
 	Use:   "click",
 	Short: "Click on the current element",
 	Run: func(cmd *cobra.Command, args []string) {
-		if !hasCurrentElement() {
-			return
-		}
-		if err := CurrentElement.Click(proto.InputMouseButtonLeft, 1); err != nil {
-			if !navigateViaHrefFallback(err) {
-				fmt.Println("Error clicking on the current element:", err)
-			}
-			return
+		if err := replClick(args); err != nil {
+			fmt.Println("Error:", err)
 		}
 	},
 }
@@ -32,13 +24,8 @@ var RClickCmd = &cobra.Command{
 	Use:   "rclick",
 	Short: "Right click on the current element",
 	Run: func(cmd *cobra.Command, args []string) {
-		if !hasCurrentElement() {
-			return
-		}
-		err := CurrentElement.Click(proto.InputMouseButtonRight, 1)
-		if err != nil {
-			fmt.Println("Error right clicking on the current element:", err)
-			return
+		if err := replRClick(args); err != nil {
+			fmt.Println("Error:", err)
 		}
 	},
 }
@@ -47,26 +34,8 @@ var TypeCmd = &cobra.Command{
 	Use:   "type",
 	Short: "Type text into the current element",
 	Run: func(cmd *cobra.Command, args []string) {
-		if !hasCurrentElement() {
-			return
-		}
-		if len(args) < 1 {
-			fmt.Println("Error: No text provided for typing")
-			return
-		}
-		text := strings.Join(args, " ")
-		text = strings.TrimSpace(text)
-		if l := len(text); l >= 2 {
-			if (text[0] == '"' && text[l-1] == '"') || (text[0] == '\'' && text[l-1] == '\'') {
-				text = text[1 : l-1]
-			}
-		}
-		if err := CurrentElement.Timeout(2 * time.Second).Input(text); err != nil {
-			setValueViaJS(CurrentElement, text)
-			if !setValueViaJS(CurrentElement, text) {
-				fmt.Println("Error typing into the current element:", err)
-			}
-			return
+		if err := replType(args); err != nil {
+			fmt.Println("Error:", err)
 		}
 	},
 }

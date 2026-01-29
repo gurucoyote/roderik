@@ -1302,14 +1302,8 @@ var ClearCmd = &cobra.Command{
 	Short:   "Clear the terminal screen",
 	Long:    `This command will clear the terminal screen.`,
 	Run: func(cmd *cobra.Command, args []string) {
-		if runtime.GOOS == "windows" {
-			cmd := exec.Command("cmd", "/c", "cls")
-			cmd.Stdout = os.Stdout
-			cmd.Run()
-		} else {
-			cmd := exec.Command("clear")
-			cmd.Stdout = os.Stdout
-			cmd.Run()
+		if err := replClear(args); err != nil {
+			fmt.Println("Error:", err)
 		}
 	},
 }
@@ -1319,18 +1313,9 @@ var ReloadCmd = &cobra.Command{
 	Short: "Reload the current page",
 	Long:  `This command will reload the current page.`,
 	Run: func(cmd *cobra.Command, args []string) {
-		info, err := Page.Info()
-		if err != nil {
-			fmt.Println("Error retrieving current page info:", err)
-			return
+		if err := replReload(args); err != nil {
+			fmt.Println("Error:", err)
 		}
-		currentURL := info.URL
-		_, err = LoadURL(currentURL)
-		if err != nil {
-			fmt.Println("Error reloading URL:", err)
-			return
-		}
-		fmt.Println("Page reloaded successfully.")
 	},
 }
 
@@ -1340,16 +1325,9 @@ var ExitCmd = &cobra.Command{
 	Short:   "Exit the application",
 	Long:    `This command will exit the application.`,
 	Run: func(cmd *cobra.Command, args []string) {
-		fmt.Println("Goodbye!")
-		if Browser != nil {
-			if err := Browser.Close(); err != nil && Verbose {
-				fmt.Fprintf(os.Stderr, "warning: failed to close browser: %v\n", err)
-			}
+		if err := replExit(args); err != nil {
+			fmt.Println("Error:", err)
 		}
-		Browser = nil
-		Page = nil
-		CurrentElement = nil
-		os.Exit(0)
 	},
 }
 

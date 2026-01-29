@@ -73,42 +73,16 @@ type ChatSession struct {
 
 func runAICommand(cmd *cobra.Command, args []string) error {
 	if aiPrintConfigPath {
-		path := profile.DefaultConfigPath()
-		if strings.TrimSpace(path) == "" {
-			return fmt.Errorf("unable to determine config directory; set RODERIK_HOME or run inside a user context with a home directory")
-		}
-		fmt.Println(path)
-		return nil
-	}
-
-	input := strings.TrimSpace(strings.Join(args, " "))
-	if input == "" {
-		return fmt.Errorf("ai command requires a prompt; try `roderik ai inspect the login form`")
+		// handled inside runAIWithOptions
 	}
 
 	ctx := cmd.Context()
-	if ctx == nil {
-		ctx = context.Background()
+	opts := aiOptions{
+		historyWindow:   aiHistoryWindow,
+		modelProfile:    aiModelProfile,
+		printConfigPath: aiPrintConfigPath,
 	}
-
-	session, err := ensureChatSession()
-	if err != nil {
-		return err
-	}
-	session.SetHistoryWindow(aiHistoryWindow)
-
-	ctx, cancel := context.WithTimeout(ctx, defaultAIRequestTimeout)
-	defer cancel()
-
-	reply, err := session.Send(ctx, input)
-	if err != nil {
-		return err
-	}
-
-	if reply != "" {
-		fmt.Println(reply)
-	}
-	return nil
+	return runAIWithOptions(ctx, args, opts)
 }
 
 func ensureChatSession() (*ChatSession, error) {
