@@ -1,0 +1,3 @@
+2026-01-29: Claimed roderik-w49; added init helpers + MCP lazy init test + doc plan.
+2026-01-29: Added REPL dispatcher (no Cobra pre-run per line), extracted cleanup helper, updated main.go; gofmt.
+2026-01-29: Added REPL runner + MCP lazy init test fixes; cache-and-test.sh passes.
