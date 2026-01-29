@@ -40,10 +40,21 @@ func executeREPLCommand(args []string) error {
 	if len(args) == 0 {
 		return nil
 	}
-	if len(args) == 1 && (args[0] == "exit" || args[0] == "q" || args[0] == "Q" || args[0] == "bye") {
-		cleanupTempUserData()
-		return nil
+	name := strings.ToLower(args[0])
+	if replNeedsPage(name) {
+		_, err := withPage(func() (struct{}, error) {
+			return struct{}{}, executeREPLCobra(args)
+		})
+		return err
 	}
+	return executeREPLCobra(args)
+}
+
+var replPrepareBrowserFunc = func() (*rod.Browser, error) {
+	return prepareBrowserFunc()
+}
+
+func executeREPLCobra(args []string) error {
 	origPre := RootCmd.PersistentPreRun
 	origPost := RootCmd.PersistentPostRun
 	RootCmd.PersistentPreRun = nil
@@ -54,8 +65,4 @@ func executeREPLCommand(args []string) error {
 	}()
 	RootCmd.SetArgs(args)
 	return RootCmd.Execute()
-}
-
-var replPrepareBrowserFunc = func() (*rod.Browser, error) {
-	return prepareBrowserFunc()
 }
