@@ -749,6 +749,38 @@ func runMarkdown(url string) error {
 	return nil
 }
 
+func replOpen(args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("open requires a url")
+	}
+	targetURL := args[0]
+	Page, err := LoadURL(targetURL)
+	if err != nil {
+		fmt.Println("Error loading URL:", err)
+		return nil
+	}
+
+	headings, err := queryElementsFunc(Page, "h1, h2, h3, h4, h5, h6")
+	if err != nil {
+		if Verbose {
+			fmt.Println("Error finding headings:", err)
+		}
+		headings = nil
+	}
+	elementList = headings
+	if len(elementList) > 0 {
+		currentIndex = 0
+		CurrentElement = elementList[currentIndex]
+		return nil
+	}
+	CurrentElement, err = Page.Element("body")
+	if err != nil {
+		fmt.Println("Page seems to have no body:", err)
+		return nil
+	}
+	return nil
+}
+
 func replReload(args []string) error {
 	if len(args) != 0 {
 		return fmt.Errorf("reload takes no arguments")
@@ -889,7 +921,11 @@ func replHelp(args []string) error {
 		if usage == "" {
 			usage = name
 		}
-		entries = append(entries, fmt.Sprintf("%s\t%s", name, usage))
+		short := cmd.short
+		if short == "" {
+			short = "No description"
+		}
+		entries = append(entries, fmt.Sprintf("%s\t%s\tusage: %s", name, short, usage))
 	}
 	sort.Strings(entries)
 	fmt.Println("REPL commands:")

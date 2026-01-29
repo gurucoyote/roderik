@@ -77,9 +77,9 @@ func TestREPLRegistryUnknownCommand(t *testing.T) {
 
 func TestREPLRegistryHelpOutput(t *testing.T) {
 	withReplRegistry(func(reg map[string]replCommand) {
-		reg["help"] = replCommand{needsPage: false, run: replHelp, usage: "help"}
-		reg["elem"] = replCommand{needsPage: true, run: replElem, usage: "elem <selector>"}
-		reg["noop"] = replCommand{needsPage: false, run: func(args []string) error { return nil }, usage: "noop"}
+		reg["help"] = replCommand{needsPage: false, run: replHelp, usage: "help", short: "Show REPL help"}
+		reg["elem"] = replCommand{needsPage: true, run: replElem, usage: "elem <selector>", short: "Navigate to the first element that matches the CSS selector"}
+		reg["noop"] = replCommand{needsPage: false, run: func(args []string) error { return nil }, usage: "noop", short: "noop cmd"}
 
 		origStdout := os.Stdout
 		r, w, err := os.Pipe()
@@ -105,6 +105,9 @@ func TestREPLRegistryHelpOutput(t *testing.T) {
 		}
 		if !strings.Contains(text, "elem") || !strings.Contains(text, "help") {
 			t.Fatalf("expected help output to include commands, got: %s", text)
+		}
+		if !strings.Contains(text, "usage: elem <selector>") || !strings.Contains(text, "Navigate to the first element") {
+			t.Fatalf("expected help output to include usage and short description, got: %s", text)
 		}
 	})
 }
