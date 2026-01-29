@@ -46,12 +46,21 @@ func executeREPLCommand(args []string) error {
 	if !ok {
 		return fmt.Errorf("unknown command: %s", name)
 	}
+	if command.run == nil && (name == "help" || name == "?") {
+		command.run = replHelp
+	}
 	if command.needsPage {
 		return replWithPage(func() error {
-			return command.run(args[1:])
+			if err := command.run(args[1:]); err != nil {
+				return replWrapUsageError(name, command, err)
+			}
+			return nil
 		})
 	}
-	return command.run(args[1:])
+	if err := command.run(args[1:]); err != nil {
+		return replWrapUsageError(name, command, err)
+	}
+	return nil
 }
 
 var replPrepareBrowserFunc = func() (*rod.Browser, error) {
@@ -63,4 +72,14 @@ var replWithPage = func(fn func() error) error {
 		return struct{}{}, fn()
 	})
 	return err
+}
+
+func replWrapUsageError(name string, cmd replCommand, err error) error {
+	if err == nil {
+		return nil
+	}
+	if cmd.usage == "" {
+		return err
+	}
+	return fmt.Errorf("%s\nusage: %s", err.Error(), cmd.usage)
 }

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"reflect"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -874,6 +875,26 @@ func runAIWithOptions(ctx context.Context, args []string, opts aiOptions) error 
 	}
 	if reply != "" {
 		fmt.Println(reply)
+	}
+	return nil
+}
+
+func replHelp(args []string) error {
+	if len(args) != 0 {
+		return fmt.Errorf("help takes no arguments")
+	}
+	entries := make([]string, 0, len(replRegistry))
+	for name, cmd := range replRegistry {
+		usage := cmd.usage
+		if usage == "" {
+			usage = name
+		}
+		entries = append(entries, fmt.Sprintf("%s\t%s", name, usage))
+	}
+	sort.Strings(entries)
+	fmt.Println("REPL commands:")
+	for _, entry := range entries {
+		fmt.Println(" ", entry)
 	}
 	return nil
 }

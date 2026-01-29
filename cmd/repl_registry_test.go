@@ -1,6 +1,11 @@
 package cmd
 
-import "testing"
+import (
+	"io"
+	"os"
+	"strings"
+	"testing"
+)
 
 func TestREPLRegistryDispatchNoPage(t *testing.T) {
 	withReplRegistry(func(reg map[string]replCommand) {
@@ -66,6 +71,40 @@ func TestREPLRegistryUnknownCommand(t *testing.T) {
 		delete(reg, "missing")
 		if err := executeREPLCommand([]string{"missing"}); err == nil {
 			t.Fatal("expected error for unknown command")
+		}
+	})
+}
+
+func TestREPLRegistryHelpOutput(t *testing.T) {
+	withReplRegistry(func(reg map[string]replCommand) {
+		reg["help"] = replCommand{needsPage: false, run: replHelp, usage: "help"}
+		reg["elem"] = replCommand{needsPage: true, run: replElem, usage: "elem <selector>"}
+		reg["noop"] = replCommand{needsPage: false, run: func(args []string) error { return nil }, usage: "noop"}
+
+		origStdout := os.Stdout
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatalf("pipe setup failed: %v", err)
+		}
+		os.Stdout = w
+		defer func() {
+			os.Stdout = origStdout
+		}()
+
+		if err := executeREPLCommand([]string{"help"}); err != nil {
+			_ = w.Close()
+			_ = r.Close()
+			t.Fatalf("executeREPLCommand returned error: %v", err)
+		}
+		_ = w.Close()
+		output, _ := io.ReadAll(r)
+		_ = r.Close()
+		text := string(output)
+		if !strings.Contains(text, "REPL commands:") {
+			t.Fatalf("expected help header, got: %s", text)
+		}
+		if !strings.Contains(text, "elem") || !strings.Contains(text, "help") {
+			t.Fatalf("expected help output to include commands, got: %s", text)
 		}
 	})
 }
