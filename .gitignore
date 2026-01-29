@@ -13,3 +13,4 @@ roderik*
 .modcache/
 *.log
 yttrans-cache/
+.beads/
