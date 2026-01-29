@@ -51,6 +51,5 @@ var pickCmd = &cobra.Command{
 }
 
 func init() {
-	RootCmd.AddCommand(quaxCmd)
 	RootCmd.AddCommand(markdownCmd)
 }
