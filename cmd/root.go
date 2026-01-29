@@ -69,6 +69,14 @@ var (
 	originalStderr = os.Stderr
 )
 
+type initMode int
+
+const (
+	initModeCLI initMode = iota
+	initModeREPL
+	initModeMCP
+)
+
 func LogUserInput(input string) {
 	if logFile == nil {
 		return
@@ -105,6 +113,53 @@ func ensureLoggingSetup() error {
 		log.SetOutput(io.MultiWriter(originalStderr, f))
 	})
 	return logSetupErr
+}
+
+func initLogging() error {
+	return ensureLoggingSetup()
+}
+
+func initDesktopProfile(mode initMode, logf func(string, ...interface{})) error {
+	if !Desktop {
+		return nil
+	}
+	if mode == initModeMCP {
+		return ensureDesktopProfileSelectionNonInteractive(logf)
+	}
+	return ensureDesktopProfileSelection(logf)
+}
+
+func ensureBrowserForMode(mode initMode, logf func(string, ...interface{})) error {
+	if mode == initModeMCP {
+		return nil
+	}
+	if Desktop {
+		if Browser != nil {
+			return nil
+		}
+		_, _, err := desktopConnector(logf)
+		return err
+	}
+	if Browser != nil && Page != nil {
+		return nil
+	}
+	if Browser == nil {
+		tmp, err := prepareBrowserFunc()
+		if err != nil {
+			Browser = nil
+			Page = nil
+			return err
+		}
+		Browser = tmp
+	}
+	page, err := newPageForBrowser(Browser)
+	if err != nil {
+		Browser = nil
+		Page = nil
+		return err
+	}
+	Page = page
+	return nil
 }
 
 func teeStream(target **os.File, original *os.File, logDest *os.File) error {
@@ -845,7 +900,7 @@ func ensurePageEventHandlers(p *rod.Page) {
 	pageEventID = id
 }
 
-func newPageForBrowser(b *rod.Browser) (*rod.Page, error) {
+var newPageForBrowser = func(b *rod.Browser) (*rod.Page, error) {
 	if b == nil {
 		return nil, fmt.Errorf("browser is nil")
 	}
@@ -902,7 +957,7 @@ var RootCmd = &cobra.Command{
 	PersistentPreRun: func(cmd *cobra.Command, args []string) {
 		args = extractTargetFromProfileFlag(cmd, args)
 		syncNetworkActivityFlag()
-		if err := ensureLoggingSetup(); err != nil {
+		if err := initLogging(); err != nil {
 			browserInitErr = err
 			Page = nil
 			Browser = nil
@@ -915,56 +970,37 @@ var RootCmd = &cobra.Command{
 				}
 			}
 
+			mode := initModeCLI
 			if cmd.Name() == "mcp" {
-				if err := ensureDesktopProfileSelectionNonInteractive(logFn); err != nil {
-					browserInitErr = err
-					Page = nil
-					Browser = nil
-					return
-				}
-				browserInitErr = nil
-				return
+				mode = initModeMCP
 			}
-
-			if err := ensureDesktopProfileSelection(logFn); err != nil {
+			if err := initDesktopProfile(mode, logFn); err != nil {
 				browserInitErr = err
 				Page = nil
 				Browser = nil
 				return
 			}
-
-			if Browser == nil {
-				if _, _, err := desktopConnector(logFn); err != nil {
-					browserInitErr = err
-					Page = nil
-					Browser = nil
-					return
-				}
+			if err := ensureBrowserForMode(mode, logFn); err != nil {
+				browserInitErr = err
+				Page = nil
+				Browser = nil
+				return
 			}
 			browserInitErr = nil
 			return
 		}
 
-		if Page == nil {
-			// Prepare the browser
-			tmp, err := prepareBrowserFunc()
-			if err != nil {
-				browserInitErr = err
-				Page = nil
-				Browser = nil
-				return
-			}
-			browserInitErr = nil
-			Browser = tmp
-			page, err := newPageForBrowser(Browser)
-			if err != nil {
-				browserInitErr = err
-				Page = nil
-				Browser = nil
-				return
-			}
-			Page = page
+		mode := initModeCLI
+		if cmd.Name() == "mcp" {
+			mode = initModeMCP
 		}
+		if err := ensureBrowserForMode(mode, nil); err != nil {
+			browserInitErr = err
+			Page = nil
+			Browser = nil
+			return
+		}
+		browserInitErr = nil
 		// fmt.Println(Page.MustInfo())
 	},
 	Run: func(cmd *cobra.Command, args []string) {
@@ -1021,12 +1057,7 @@ var RootCmd = &cobra.Command{
 		}
 	},
 	PersistentPostRun: func(cmd *cobra.Command, args []string) {
-		if tempUserDataDir != "" {
-			if err := os.RemoveAll(tempUserDataDir); err != nil && Verbose {
-				fmt.Fprintf(os.Stderr, "warning: failed to remove temporary user data dir %s: %v\n", tempUserDataDir, err)
-			}
-			tempUserDataDir = ""
-		}
+		cleanupTempUserData()
 	},
 }
 
@@ -1123,6 +1154,16 @@ func normalizeRootCmdArgs(args []string) []string {
 		pendingRootTarget = ""
 	}
 	return args
+}
+
+func cleanupTempUserData() {
+	if tempUserDataDir == "" {
+		return
+	}
+	if err := os.RemoveAll(tempUserDataDir); err != nil && Verbose {
+		fmt.Fprintf(os.Stderr, "warning: failed to remove temporary user data dir %s: %v\n", tempUserDataDir, err)
+	}
+	tempUserDataDir = ""
 }
 
 func extractTargetFromProfileFlag(cmd *cobra.Command, args []string) []string {
