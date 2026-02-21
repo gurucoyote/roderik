@@ -79,7 +79,7 @@ roderik agent-client <command> [args...]
 - `select <sel|@ref> <value...>`
 - `check <sel|@ref>`
 - `uncheck <sel|@ref>`
-- `press <key>`
+- `press <key>` (keyboard press on the active element)
 - `scroll <dir> [px]`
 
 ### Wait

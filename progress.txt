@@ -34,3 +34,4 @@
 2026-02-21: Added MCP tool timing/size logging for load_url/get_html/text/to_markdown.
 2026-02-21: Added load_url/to_markdown scheme fallback on navigation timeouts with helper tests.
 2026-02-21: Claimed roderik-dgh; detached agent-client autostart daemon with new command helpers/tests.
+2026-02-21: Claimed roderik-mov; added press action handler and key mapping with tests.

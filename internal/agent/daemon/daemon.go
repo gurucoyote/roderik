@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/input"
 	"github.com/go-rod/rod/lib/launcher"
 	"github.com/go-rod/rod/lib/proto"
 	"roderik/internal/agent/protocol"
@@ -296,6 +297,8 @@ func dispatch(line []byte, session *Session, server *Server) protocol.Response {
 		return handleFill(req, session)
 	case "type":
 		return handleType(req, session)
+	case "press":
+		return handlePress(req, session)
 	case "wait":
 		return handleWait(req, session)
 	default:
@@ -380,6 +383,10 @@ type getParams struct {
 	Target string `json:"target"`
 }
 
+type pressParams struct {
+	Key string `json:"key"`
+}
+
 type waitParams struct {
 	Selector string `json:"selector"`
 	MS       int    `json:"ms"`
@@ -435,6 +442,29 @@ func handleType(req protocol.Request, session *Session) protocol.Response {
 	}
 	clearRefs(session)
 	return successResponse(req.ID, map[string]any{"target": params.Target})
+}
+
+func handlePress(req protocol.Request, session *Session) protocol.Response {
+	var params pressParams
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("press params: %w", err))
+	}
+	if params.Key == "" {
+		return errorResponse(req.ID, errors.New("press: key required"))
+	}
+	page, err := ensurePage(session)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	key, err := resolveKey(params.Key)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	if err := page.Keyboard.Press(key); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("press: %w", err))
+	}
+	clearRefs(session)
+	return successResponse(req.ID, map[string]any{"key": params.Key})
 }
 
 func handleGet(req protocol.Request, session *Session) protocol.Response {
@@ -715,6 +745,75 @@ func waitForFn(page *rod.Page, fn string, timeout time.Duration) error {
 		time.Sleep(100 * time.Millisecond)
 	}
 	return fmt.Errorf("wait fn: timeout")
+}
+
+func resolveKey(raw string) (input.Key, error) {
+	key := strings.TrimSpace(raw)
+	if key == "" {
+		return 0, errors.New("press: key required")
+	}
+	if runeCount := len([]rune(key)); runeCount == 1 {
+		return input.Key([]rune(key)[0]), nil
+	}
+
+	switch strings.ToLower(key) {
+	case "enter", "return":
+		return input.Enter, nil
+	case "tab":
+		return input.Tab, nil
+	case "escape", "esc":
+		return input.Escape, nil
+	case "backspace":
+		return input.Backspace, nil
+	case "space", "spacebar":
+		return input.Space, nil
+	case "left", "arrowleft":
+		return input.ArrowLeft, nil
+	case "right", "arrowright":
+		return input.ArrowRight, nil
+	case "up", "arrowup":
+		return input.ArrowUp, nil
+	case "down", "arrowdown":
+		return input.ArrowDown, nil
+	case "pageup":
+		return input.PageUp, nil
+	case "pagedown":
+		return input.PageDown, nil
+	case "home":
+		return input.Home, nil
+	case "end":
+		return input.End, nil
+	case "insert":
+		return input.Insert, nil
+	case "delete":
+		return input.Delete, nil
+	case "f1":
+		return input.F1, nil
+	case "f2":
+		return input.F2, nil
+	case "f3":
+		return input.F3, nil
+	case "f4":
+		return input.F4, nil
+	case "f5":
+		return input.F5, nil
+	case "f6":
+		return input.F6, nil
+	case "f7":
+		return input.F7, nil
+	case "f8":
+		return input.F8, nil
+	case "f9":
+		return input.F9, nil
+	case "f10":
+		return input.F10, nil
+	case "f11":
+		return input.F11, nil
+	case "f12":
+		return input.F12, nil
+	}
+
+	return 0, fmt.Errorf("press: unsupported key %q", raw)
 }
 
 func successResponse(id string, data any) protocol.Response {
