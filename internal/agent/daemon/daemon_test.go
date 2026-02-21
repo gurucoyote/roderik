@@ -1,0 +1,79 @@
+package daemon
+
+import (
+	"bufio"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"roderik/internal/agent/protocol"
+)
+
+func TestValidateSessionName(t *testing.T) {
+	valid := []string{"default", "session-1", "A_B", "a1"}
+	for _, name := range valid {
+		if err := ValidateSessionName(name); err != nil {
+			t.Fatalf("expected %q valid, got %v", name, err)
+		}
+	}
+
+	invalid := []string{"", "spaces here", "bang!", "slash/"}
+	for _, name := range invalid {
+		if err := ValidateSessionName(name); err == nil {
+			t.Fatalf("expected %q invalid", name)
+		}
+	}
+}
+
+func TestSocketPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("RODERIK_HOME", home)
+
+	socketDir, err := SocketDir()
+	if err != nil {
+		t.Fatalf("socket dir: %v", err)
+	}
+	if socketDir != filepath.Join(home, "agent") {
+		t.Fatalf("unexpected socket dir: %q", socketDir)
+	}
+
+	socketPath, err := SocketPath("demo")
+	if err != nil {
+		t.Fatalf("socket path: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		if socketPath != filepath.Join(home, "agent", "demo.port") {
+			t.Fatalf("unexpected socket path: %q", socketPath)
+		}
+	} else {
+		if socketPath != filepath.Join(home, "agent", "demo.sock") {
+			t.Fatalf("unexpected socket path: %q", socketPath)
+		}
+	}
+}
+
+func TestReadLineFramesRequests(t *testing.T) {
+	input := strings.Join([]string{
+		`{"version":1,"id":"r1","action":"ping"}`,
+		`{"version":1,"id":"r2","action":"ping"}`,
+		"",
+	}, "\n")
+	reader := bufio.NewReader(strings.NewReader(input))
+
+	line, err := readLine(reader)
+	if err != nil {
+		t.Fatalf("read line 1: %v", err)
+	}
+	if _, err := protocol.DecodeRequest(line); err != nil {
+		t.Fatalf("decode 1: %v", err)
+	}
+
+	line, err = readLine(reader)
+	if err != nil {
+		t.Fatalf("read line 2: %v", err)
+	}
+	if _, err := protocol.DecodeRequest(line); err != nil {
+		t.Fatalf("decode 2: %v", err)
+	}
+}

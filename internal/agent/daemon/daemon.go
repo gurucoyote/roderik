@@ -1,0 +1,286 @@
+package daemon
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"syscall"
+
+	"roderik/internal/agent/protocol"
+	"roderik/internal/appdirs"
+)
+
+const (
+	defaultSessionName = "default"
+	unknownRequestID   = "unknown"
+)
+
+var sessionNameRe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+
+var (
+	ErrInvalidSessionName = errors.New("invalid session name")
+)
+
+type Config struct {
+	Session string
+}
+
+func Run(ctx context.Context, cfg Config) error {
+	session := cfg.Session
+	if session == "" {
+		session = defaultSessionName
+	}
+	if err := ValidateSessionName(session); err != nil {
+		return err
+	}
+
+	socketDir, err := SocketDir()
+	if err != nil {
+		return err
+	}
+	if err := appdirs.EnsureDir(socketDir); err != nil {
+		return fmt.Errorf("ensure socket dir: %w", err)
+	}
+
+	ln, cleanup, err := listen(session, socketDir)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	log.Printf("[AGENT] daemon listening session=%q", session)
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(stop)
+
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = ln.Close()
+		case <-stop:
+			log.Printf("[AGENT] shutdown requested")
+			_ = ln.Close()
+		}
+	}()
+
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			select {
+			case <-ctx.Done():
+				return nil
+			default:
+			}
+			if errors.Is(err, net.ErrClosed) {
+				return nil
+			}
+			return err
+		}
+
+		go func() {
+			if err := handleConn(ctx, conn); err != nil {
+				log.Printf("[AGENT] connection error: %v", err)
+			}
+		}()
+	}
+}
+
+func DefaultSession() string {
+	return defaultSessionName
+}
+
+func ValidateSessionName(name string) error {
+	if name == "" || !sessionNameRe.MatchString(name) {
+		return ErrInvalidSessionName
+	}
+	return nil
+}
+
+func SocketDir() (string, error) {
+	base, err := appdirs.BaseDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "agent"), nil
+}
+
+func SocketPath(session string) (string, error) {
+	if err := ValidateSessionName(session); err != nil {
+		return "", err
+	}
+	socketDir, err := SocketDir()
+	if err != nil {
+		return "", err
+	}
+	if runtime.GOOS == "windows" {
+		return filepath.Join(socketDir, session+".port"), nil
+	}
+	return filepath.Join(socketDir, session+".sock"), nil
+}
+
+func listen(session, socketDir string) (net.Listener, func(), error) {
+	if runtime.GOOS == "windows" {
+		return listenTCP(session, socketDir)
+	}
+	return listenUnix(session, socketDir)
+}
+
+func listenUnix(session, socketDir string) (net.Listener, func(), error) {
+	socketPath := filepath.Join(socketDir, session+".sock")
+	if err := os.RemoveAll(socketPath); err != nil {
+		return nil, nil, fmt.Errorf("remove stale socket: %w", err)
+	}
+	ln, err := net.Listen("unix", socketPath)
+	if err != nil {
+		return nil, nil, fmt.Errorf("listen unix: %w", err)
+	}
+	cleanup := func() {
+		_ = ln.Close()
+		_ = os.RemoveAll(socketPath)
+	}
+	return ln, cleanup, nil
+}
+
+func listenTCP(session, socketDir string) (net.Listener, func(), error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, nil, fmt.Errorf("listen tcp: %w", err)
+	}
+
+	portFile := filepath.Join(socketDir, session+".port")
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	if !ok {
+		_ = ln.Close()
+		return nil, nil, fmt.Errorf("unexpected address type %T", ln.Addr())
+	}
+
+	if err := os.WriteFile(portFile, []byte(fmt.Sprintf("%d", addr.Port)), 0o644); err != nil {
+		_ = ln.Close()
+		return nil, nil, fmt.Errorf("write port file: %w", err)
+	}
+
+	cleanup := func() {
+		_ = ln.Close()
+		_ = os.RemoveAll(portFile)
+	}
+
+	return ln, cleanup, nil
+}
+
+func handleConn(ctx context.Context, conn net.Conn) error {
+	defer conn.Close()
+
+	reader := bufio.NewReader(conn)
+	writer := bufio.NewWriter(conn)
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		default:
+		}
+
+		line, err := readLine(reader)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
+		if len(line) == 0 {
+			continue
+		}
+
+		resp := dispatch(line)
+		if err := protocol.EncodeResponse(writer, resp); err != nil {
+			return err
+		}
+		if err := writer.Flush(); err != nil {
+			return err
+		}
+	}
+}
+
+func readLine(reader *bufio.Reader) ([]byte, error) {
+	line, err := reader.ReadBytes('\n')
+	if err != nil {
+		if errors.Is(err, io.EOF) && len(line) > 0 {
+			return bytesTrimRight(line), nil
+		}
+		return nil, err
+	}
+	return bytesTrimRight(line), nil
+}
+
+func bytesTrimRight(line []byte) []byte {
+	for len(line) > 0 {
+		last := line[len(line)-1]
+		if last != '\n' && last != '\r' {
+			break
+		}
+		line = line[:len(line)-1]
+	}
+	return line
+}
+
+func dispatch(line []byte) protocol.Response {
+	req, err := protocol.DecodeRequest(line)
+	if err != nil {
+		return errorResponse(bestEffortID(line), err)
+	}
+
+	switch req.Action {
+	case "ping":
+		return successResponse(req.ID, map[string]string{"message": "pong"})
+	default:
+		return errorResponse(req.ID, fmt.Errorf("unknown action %q", req.Action))
+	}
+}
+
+func successResponse(id string, data any) protocol.Response {
+	payload, err := json.Marshal(data)
+	if err != nil {
+		return errorResponse(id, err)
+	}
+	ok := true
+	return protocol.Response{
+		Version: protocol.Version,
+		ID:      id,
+		Success: &ok,
+		Data:    payload,
+	}
+}
+
+func errorResponse(id string, err error) protocol.Response {
+	ok := false
+	return protocol.Response{
+		Version: protocol.Version,
+		ID:      id,
+		Success: &ok,
+		Error:   err.Error(),
+	}
+}
+
+func bestEffortID(line []byte) string {
+	var partial struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(line, &partial); err == nil && partial.ID != "" {
+		return partial.ID
+	}
+	return unknownRequestID
+}

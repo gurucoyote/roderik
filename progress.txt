@@ -17,3 +17,4 @@
 2026-02-21: Added agent daemon/client spec doc and created P3 bd tickets roderik-hxq, roderik-0gz, roderik-7s4, roderik-hfk with deps; TDD called out.
 2026-02-21: Updated agent daemon/client spec with autostart, socket paths, versioning, session rules, and ref invalidation notes; updated bd tickets accordingly.
 2026-02-21: Implemented internal/agent/protocol with NDJSON validation + tests; go test ./internal/agent/protocol passes.
+2026-02-21: Added agent-daemon scaffold with socket/port handling, ping action, and daemon tests; go test ./internal/agent/daemon passes.
