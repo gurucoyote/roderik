@@ -29,3 +29,4 @@
 2026-02-21: Skipped RootCmd PersistentPreRun for agent-daemon/agent-client to avoid unintended browser init.
 2026-02-21: Snapshot now defaults to body when selector missing and AX query fails; snapshot tests pass.
 2026-02-21: Agent-client flags no longer interspersed so snapshot -C/-s passes without --.
+2026-02-21: Added agent-client close handling in daemon to trigger shutdown; daemon tests pass.

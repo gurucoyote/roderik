@@ -49,7 +49,17 @@ type Session struct {
 	Refs    map[string]snapshot.Ref
 }
 
+type Server struct {
+	session *Session
+	cancel  context.CancelFunc
+}
+
 func Run(ctx context.Context, cfg Config) error {
+	server := &Server{}
+	return runWithServer(ctx, cfg, server)
+}
+
+func runWithServer(ctx context.Context, cfg Config, server *Server) error {
 	session := cfg.Session
 	if session == "" {
 		session = defaultSessionName
@@ -76,6 +86,9 @@ func Run(ctx context.Context, cfg Config) error {
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if server != nil {
+		server.cancel = cancel
+	}
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
@@ -92,6 +105,9 @@ func Run(ctx context.Context, cfg Config) error {
 	}()
 
 	sessionState := NewSession()
+	if server != nil {
+		server.session = sessionState
+	}
 
 	for {
 		conn, err := ln.Accept()
@@ -108,7 +124,7 @@ func Run(ctx context.Context, cfg Config) error {
 		}
 
 		go func() {
-			if err := handleConn(ctx, conn, sessionState); err != nil {
+			if err := handleConn(ctx, conn, sessionState, server); err != nil {
 				log.Printf("[AGENT] connection error: %v", err)
 			}
 		}()
@@ -201,7 +217,7 @@ func listenTCP(session, socketDir string) (net.Listener, func(), error) {
 	return ln, cleanup, nil
 }
 
-func handleConn(ctx context.Context, conn net.Conn, session *Session) error {
+func handleConn(ctx context.Context, conn net.Conn, session *Session, server *Server) error {
 	defer conn.Close()
 
 	reader := bufio.NewReader(conn)
@@ -225,7 +241,7 @@ func handleConn(ctx context.Context, conn net.Conn, session *Session) error {
 			continue
 		}
 
-		resp := dispatch(line, session)
+		resp := dispatch(line, session, server)
 		if err := protocol.EncodeResponse(writer, resp); err != nil {
 			return err
 		}
@@ -257,7 +273,7 @@ func bytesTrimRight(line []byte) []byte {
 	return line
 }
 
-func dispatch(line []byte, session *Session) protocol.Response {
+func dispatch(line []byte, session *Session, server *Server) protocol.Response {
 	req, err := protocol.DecodeRequest(line)
 	if err != nil {
 		return errorResponse(bestEffortID(line), err)
@@ -266,6 +282,8 @@ func dispatch(line []byte, session *Session) protocol.Response {
 	switch req.Action {
 	case "ping":
 		return successResponse(req.ID, map[string]string{"message": "pong"})
+	case "close":
+		return handleClose(req, server)
 	case "snapshot":
 		return handleSnapshot(req, session)
 	case "open":
@@ -283,6 +301,13 @@ func dispatch(line []byte, session *Session) protocol.Response {
 	default:
 		return errorResponse(req.ID, fmt.Errorf("unknown action %q", req.Action))
 	}
+}
+
+func handleClose(req protocol.Request, server *Server) protocol.Response {
+	if server != nil && server.cancel != nil {
+		server.cancel()
+	}
+	return successResponse(req.ID, map[string]any{"closed": true})
 }
 
 func handleSnapshot(req protocol.Request, session *Session) protocol.Response {

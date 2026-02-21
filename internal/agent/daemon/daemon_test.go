@@ -77,3 +77,12 @@ func TestReadLineFramesRequests(t *testing.T) {
 		t.Fatalf("decode 2: %v", err)
 	}
 }
+
+func TestHandleClose(t *testing.T) {
+	req := protocol.Request{Version: protocol.Version, ID: "r1", Action: "close"}
+	server := &Server{}
+	resp := handleClose(req, server)
+	if resp.Success == nil || !*resp.Success {
+		t.Fatalf("expected success response")
+	}
+}
