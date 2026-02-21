@@ -278,6 +278,8 @@ func dispatch(line []byte, session *Session) protocol.Response {
 		return handleFill(req, session)
 	case "type":
 		return handleType(req, session)
+	case "wait":
+		return handleWait(req, session)
 	default:
 		return errorResponse(req.ID, fmt.Errorf("unknown action %q", req.Action))
 	}
@@ -351,6 +353,15 @@ type targetTextParams struct {
 type getParams struct {
 	Field  string `json:"field"`
 	Target string `json:"target"`
+}
+
+type waitParams struct {
+	Selector string `json:"selector"`
+	MS       int    `json:"ms"`
+	URL      string `json:"url"`
+	Text     string `json:"text"`
+	Load     string `json:"load"`
+	Fn       string `json:"fn"`
 }
 
 func handleClick(req protocol.Request, session *Session) protocol.Response {
@@ -431,6 +442,52 @@ func handleGet(req protocol.Request, session *Session) protocol.Response {
 		return errorResponse(req.ID, fmt.Errorf("get: unsupported field %q", field))
 	}
 	return successResponse(req.ID, map[string]any{"field": field, "value": value})
+}
+
+func handleWait(req protocol.Request, session *Session) protocol.Response {
+	var params waitParams
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("wait params: %w", err))
+	}
+	page, err := ensurePage(session)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	if params.MS > 0 {
+		time.Sleep(time.Duration(params.MS) * time.Millisecond)
+		return successResponse(req.ID, map[string]any{"waited_ms": params.MS})
+	}
+	if params.Selector != "" {
+		if _, err := page.Timeout(10 * time.Second).Element(params.Selector); err != nil {
+			return errorResponse(req.ID, fmt.Errorf("wait selector: %w", err))
+		}
+		return successResponse(req.ID, map[string]any{"selector": params.Selector})
+	}
+	if params.URL != "" {
+		if err := waitForURL(page, params.URL, 10*time.Second); err != nil {
+			return errorResponse(req.ID, err)
+		}
+		return successResponse(req.ID, map[string]any{"url": params.URL})
+	}
+	if params.Text != "" {
+		if err := waitForText(page, params.Text, 10*time.Second); err != nil {
+			return errorResponse(req.ID, err)
+		}
+		return successResponse(req.ID, map[string]any{"text": params.Text})
+	}
+	if params.Load != "" {
+		if err := waitForLoad(page, params.Load); err != nil {
+			return errorResponse(req.ID, err)
+		}
+		return successResponse(req.ID, map[string]any{"load": params.Load})
+	}
+	if params.Fn != "" {
+		if err := waitForFn(page, params.Fn, 10*time.Second); err != nil {
+			return errorResponse(req.ID, err)
+		}
+		return successResponse(req.ID, map[string]any{"fn": params.Fn})
+	}
+	return errorResponse(req.ID, errors.New("wait: no condition provided"))
 }
 
 func parseTargetParams(raw json.RawMessage) (targetParams, error) {
@@ -544,6 +601,64 @@ func ensureBrowser(session *Session) (*rod.Browser, error) {
 	session.Browser = browser
 	session.mu.Unlock()
 	return browser, nil
+}
+
+func waitForURL(page *rod.Page, pattern string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		info, err := page.Info()
+		if err != nil {
+			return fmt.Errorf("wait url: %w", err)
+		}
+		if strings.Contains(info.URL, pattern) {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return fmt.Errorf("wait url: timeout")
+}
+
+func waitForText(page *rod.Page, text string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		txt, err := page.Eval("() => document.body ? document.body.innerText : ''")
+		if err != nil {
+			return fmt.Errorf("wait text: %w", err)
+		}
+		if txt != nil && strings.Contains(txt.Value.String(), text) {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return fmt.Errorf("wait text: timeout")
+}
+
+func waitForLoad(page *rod.Page, mode string) error {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "", "load":
+		return page.Timeout(30 * time.Second).WaitLoad()
+	case "domcontentloaded":
+		return page.Timeout(30*time.Second).WaitDOMStable(time.Second, 0)
+	case "networkidle":
+		return page.Timeout(30 * time.Second).WaitIdle(time.Second)
+	default:
+		return fmt.Errorf("wait load: unsupported mode %q", mode)
+	}
+}
+
+func waitForFn(page *rod.Page, fn string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		res, err := page.Eval(fn)
+		if err != nil {
+			return fmt.Errorf("wait fn: %w", err)
+		}
+		if res != nil && res.Value.Bool() {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return fmt.Errorf("wait fn: timeout")
 }
 
 func successResponse(id string, data any) protocol.Response {
