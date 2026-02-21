@@ -47,6 +47,29 @@ func TestParsePing(t *testing.T) {
 	}
 }
 
+func TestParseContentAlias(t *testing.T) {
+	cmd, err := ParseCommand([]string{"get_html"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "content" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+}
+
+func TestParseEvaluateAlias(t *testing.T) {
+	cmd, err := ParseCommand([]string{"run_js", "() => 1"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "evaluate" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	if cmd.Params["script"] != "() => 1" {
+		t.Fatalf("unexpected script: %#v", cmd.Params)
+	}
+}
+
 func TestParseUnsupportedCommands(t *testing.T) {
 	unsupported := []string{
 		"check",

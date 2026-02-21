@@ -38,6 +38,10 @@ func ParseCommand(args []string) (ParsedCommand, error) {
 		return parseWait(args[1:])
 	case "get":
 		return parseGet(args[1:])
+	case "content", "get_html":
+		return parseContent(args[0], args[1:])
+	case "evaluate", "run_js":
+		return parseEvaluate(args[0], args[1:])
 	case "close":
 		return ParsedCommand{Action: "close"}, nil
 	default:
@@ -170,6 +174,27 @@ func parseGet(args []string) (ParsedCommand, error) {
 		params["target"] = args[1]
 	}
 	return ParsedCommand{Action: "get", Params: params}, nil
+}
+
+func parseContent(action string, args []string) (ParsedCommand, error) {
+	params := map[string]any{}
+	if len(args) > 0 {
+		params["selector"] = args[0]
+	}
+	if action == "get_html" {
+		action = "content"
+	}
+	return ParsedCommand{Action: action, Params: params}, nil
+}
+
+func parseEvaluate(action string, args []string) (ParsedCommand, error) {
+	if len(args) < 1 {
+		return ParsedCommand{}, fmt.Errorf("%s requires script", action)
+	}
+	if action == "run_js" {
+		action = "evaluate"
+	}
+	return ParsedCommand{Action: action, Params: map[string]any{"script": strings.Join(args, " ")}}, nil
 }
 
 func parseScreenshot(args []string) (ParsedCommand, error) {

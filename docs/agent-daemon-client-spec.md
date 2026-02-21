@@ -90,6 +90,10 @@ roderik agent-client <command> [args...]
 - `get url`
 - `get title`
 
+### Content + JS
+- `content [selector]` (alias: `get_html`)
+- `evaluate <script>` (alias: `run_js`)
+
 ### Capture
 Future work.
 

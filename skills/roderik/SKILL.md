@@ -54,7 +54,12 @@ Example:
 # Get info
 ./roderik agent-client get url
 ./roderik agent-client get title
-./roderik agent-client get text <sel|@ref>   # if supported by daemon
+
+# Content + JS (agent-browser compatible)
+./roderik agent-client content [selector]
+./roderik agent-client evaluate "<js>"
+./roderik agent-client get_html [selector]   # alias for content
+./roderik agent-client run_js "<js>"         # alias for evaluate
 
 # Health check
 ./roderik agent-client ping
@@ -87,6 +92,6 @@ Example:
 
 ## Limitations (Current)
 
-The daemon currently supports: `open`, `snapshot`, `click`, `fill`, `type`, `press`, `wait`, `get url/title`, `ping`, `close`.
+The daemon currently supports: `open`, `snapshot`, `click`, `fill`, `type`, `press`, `wait`, `get url/title`, `content`, `evaluate`, `ping`, `close`.
 
 Commands like `select`, `check`, `scroll`, `screenshot`, `pdf`, and `state` are planned but not yet available.

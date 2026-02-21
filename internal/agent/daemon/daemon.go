@@ -291,6 +291,10 @@ func dispatch(line []byte, session *Session, server *Server) protocol.Response {
 		return handleOpen(req, session)
 	case "get":
 		return handleGet(req, session)
+	case "content":
+		return handleContent(req, session)
+	case "evaluate":
+		return handleEvaluate(req, session)
 	case "click":
 		return handleClick(req, session)
 	case "fill":
@@ -394,6 +398,14 @@ type waitParams struct {
 	Text     string `json:"text"`
 	Load     string `json:"load"`
 	Fn       string `json:"fn"`
+}
+
+type contentParams struct {
+	Selector string `json:"selector"`
+}
+
+type evaluateParams struct {
+	Script string `json:"script"`
 }
 
 func handleClick(req protocol.Request, session *Session) protocol.Response {
@@ -500,6 +512,57 @@ func handleGet(req protocol.Request, session *Session) protocol.Response {
 		return errorResponse(req.ID, fmt.Errorf("get: unsupported field %q", field))
 	}
 	return successResponse(req.ID, map[string]any{"field": field, "value": value})
+}
+
+func handleContent(req protocol.Request, session *Session) protocol.Response {
+	var params contentParams
+	if len(req.Params) > 0 {
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return errorResponse(req.ID, fmt.Errorf("content params: %w", err))
+		}
+	}
+	page, err := ensurePage(session)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	if strings.TrimSpace(params.Selector) == "" {
+		html, err := page.HTML()
+		if err != nil {
+			return errorResponse(req.ID, fmt.Errorf("content: %w", err))
+		}
+		return successResponse(req.ID, map[string]any{"html": html})
+	}
+	el, err := resolveTarget(session, params.Selector)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	html, err := el.HTML()
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("content: %w", err))
+	}
+	return successResponse(req.ID, map[string]any{"html": html})
+}
+
+func handleEvaluate(req protocol.Request, session *Session) protocol.Response {
+	var params evaluateParams
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("evaluate params: %w", err))
+	}
+	if strings.TrimSpace(params.Script) == "" {
+		return errorResponse(req.ID, errors.New("evaluate: script required"))
+	}
+	page, err := ensurePage(session)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	res, err := page.Eval(params.Script)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("evaluate: %w", err))
+	}
+	if res == nil {
+		return successResponse(req.ID, map[string]any{"result": nil})
+	}
+	return successResponse(req.ID, map[string]any{"result": res.Value.Val()})
 }
 
 func handleWait(req protocol.Request, session *Session) protocol.Response {
