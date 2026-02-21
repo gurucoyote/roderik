@@ -376,6 +376,7 @@ func handleClick(req protocol.Request, session *Session) protocol.Response {
 	if err := el.Click(proto.InputMouseButtonLeft, 1); err != nil {
 		return errorResponse(req.ID, fmt.Errorf("click: %w", err))
 	}
+	clearRefs(session)
 	return successResponse(req.ID, map[string]any{"target": params.Target})
 }
 
@@ -391,6 +392,7 @@ func handleFill(req protocol.Request, session *Session) protocol.Response {
 	if err := el.Input(params.Text); err != nil {
 		return errorResponse(req.ID, fmt.Errorf("fill: %w", err))
 	}
+	clearRefs(session)
 	return successResponse(req.ID, map[string]any{"target": params.Target})
 }
 
@@ -406,6 +408,7 @@ func handleType(req protocol.Request, session *Session) protocol.Response {
 	if err := el.Input(params.Text); err != nil {
 		return errorResponse(req.ID, fmt.Errorf("type: %w", err))
 	}
+	clearRefs(session)
 	return successResponse(req.ID, map[string]any{"target": params.Target})
 }
 
@@ -528,6 +531,15 @@ func resolveTarget(session *Session, target string) (*rod.Element, error) {
 		return snapshot.ResolveRef(page, refs, target)
 	}
 	return page.Element(target)
+}
+
+func clearRefs(session *Session) {
+	if session == nil {
+		return
+	}
+	session.mu.Lock()
+	session.Refs = make(map[string]snapshot.Ref)
+	session.mu.Unlock()
 }
 
 func ensurePage(session *Session) (*rod.Page, error) {
