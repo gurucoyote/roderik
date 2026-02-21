@@ -123,7 +123,9 @@ func runMCP(cmd *cobra.Command, args []string) {
 			),
 			func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				log.Printf("[MCP] TOOL load_url CALLED args=%#v", req.Params.Arguments)
+				start := time.Now()
 				res, err := aitools.Call(ctx, "load_url", req.Params.Arguments)
+				logToolTiming("load_url", start, res, err)
 				if err != nil {
 					return nil, err
 				}
@@ -152,7 +154,9 @@ func runMCP(cmd *cobra.Command, args []string) {
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			log.Printf("[MCP] TOOL get_html CALLED args=%#v", req.Params.Arguments)
+			start := time.Now()
 			res, err := aitools.Call(ctx, "get_html", req.Params.Arguments)
+			logToolTiming("get_html", start, res, err)
 			if err != nil {
 				return nil, err
 			}
@@ -173,7 +177,9 @@ func runMCP(cmd *cobra.Command, args []string) {
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			log.Printf("[MCP] TOOL text CALLED args=%#v", req.Params.Arguments)
+			start := time.Now()
 			res, err := aitools.Call(ctx, "text", req.Params.Arguments)
+			logToolTiming("text", start, res, err)
 			if err != nil {
 				return nil, err
 			}
@@ -464,7 +470,9 @@ func runMCP(cmd *cobra.Command, args []string) {
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			log.Printf("[MCP] TOOL to_markdown CALLED args=%#v", req.Params.Arguments)
+			start := time.Now()
 			res, err := aitools.Call(ctx, "to_markdown", req.Params.Arguments)
+			logToolTiming("to_markdown", start, res, err)
 			if err != nil {
 				return nil, err
 			}
@@ -719,6 +727,21 @@ func resultToMCP(res aitools.Result) (*mcp.CallToolResult, error) {
 		}, nil
 	}
 	return mcp.NewToolResultText(res.Text), nil
+}
+
+func logToolTiming(name string, start time.Time, res aitools.Result, err error) {
+	elapsed := time.Since(start)
+	if err != nil {
+		log.Printf("[MCP] TOOL %s ERROR after %s: %v", name, elapsed, err)
+		return
+	}
+	textLen := len(res.Text)
+	binLen := len(res.Binary)
+	if binLen > 0 {
+		log.Printf("[MCP] TOOL %s RESULT dur=%s text=%d bytes=%d", name, elapsed, textLen, binLen)
+		return
+	}
+	log.Printf("[MCP] TOOL %s RESULT dur=%s text=%d", name, elapsed, textLen)
 }
 
 // helper function for logging large results
