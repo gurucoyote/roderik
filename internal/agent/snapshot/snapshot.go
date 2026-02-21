@@ -56,16 +56,7 @@ func Snapshot(page *rod.Page, opts Options) (Result, error) {
 		return Result{}, fmt.Errorf("snapshot: enable accessibility: %w", err)
 	}
 
-	query := proto.AccessibilityQueryAXTree{}
-	if opts.Selector != "" {
-		backendID, err := backendNodeIDForSelector(page, opts.Selector)
-		if err != nil {
-			return Result{}, err
-		}
-		query.BackendNodeID = backendID
-	}
-
-	tree, err := query.Call(page)
+	tree, err := queryAXTree(page, opts.Selector)
 	if err != nil {
 		return Result{}, fmt.Errorf("snapshot: query ax tree: %w", err)
 	}
@@ -79,6 +70,27 @@ func Snapshot(page *rod.Page, opts Options) (Result, error) {
 		result = AppendProbes(result, probes)
 	}
 	return result, nil
+}
+
+func queryAXTree(page *rod.Page, selector string) (*proto.AccessibilityQueryAXTreeResult, error) {
+	if selector != "" {
+		backendID, err := backendNodeIDForSelector(page, selector)
+		if err != nil {
+			return nil, err
+		}
+		return proto.AccessibilityQueryAXTree{BackendNodeID: backendID}.Call(page)
+	}
+
+	tree, err := (proto.AccessibilityQueryAXTree{}).Call(page)
+	if err == nil {
+		return tree, nil
+	}
+
+	backendID, selErr := backendNodeIDForSelector(page, "body")
+	if selErr != nil {
+		return nil, err
+	}
+	return proto.AccessibilityQueryAXTree{BackendNodeID: backendID}.Call(page)
 }
 
 func BuildFromTree(tree *proto.AccessibilityQueryAXTreeResult, opts Options) Result {
