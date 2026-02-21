@@ -616,15 +616,26 @@ func ensureBrowser(session *Session) (*rod.Browser, error) {
 	if !found {
 		return nil, errors.New("browser executable path not found")
 	}
-	controlURL, err := launcher.New().Bin(path).
-		Set("disable-web-security").
-		Set("disable-setuid-sandbox").
-		Set("no-sandbox").
-		Set("no-first-run", "true").
-		Set("disable-gpu").
-		Set("user-data-dir", profileDir).
-		Headless(true).
-		Launch()
+	launch := func(dir string) (string, error) {
+		return launcher.New().Bin(path).
+			Set("disable-web-security").
+			Set("disable-setuid-sandbox").
+			Set("no-sandbox").
+			Set("no-first-run", "true").
+			Set("disable-gpu").
+			Set("user-data-dir", dir).
+			Headless(true).
+			Launch()
+	}
+
+	controlURL, err := launch(profileDir)
+	if err != nil && isProfileLockError(err) {
+		tempDir, mkErr := os.MkdirTemp(userData, "agent-profile-")
+		if mkErr != nil {
+			return nil, fmt.Errorf("create temp profile: %w", mkErr)
+		}
+		controlURL, err = launch(tempDir)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("launch browser: %w", err)
 	}
@@ -638,6 +649,14 @@ func ensureBrowser(session *Session) (*rod.Browser, error) {
 	session.Browser = browser
 	session.mu.Unlock()
 	return browser, nil
+}
+
+func isProfileLockError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "ProcessSingleton") || strings.Contains(msg, "SingletonLock")
 }
 
 func waitForURL(page *rod.Page, pattern string, timeout time.Duration) error {

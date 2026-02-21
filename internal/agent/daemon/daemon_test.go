@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"bufio"
+	"errors"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -84,5 +85,23 @@ func TestHandleClose(t *testing.T) {
 	resp := handleClose(req, server)
 	if resp.Success == nil || !*resp.Success {
 		t.Fatalf("expected success response")
+	}
+}
+
+func TestIsProfileLockError(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"nil", nil, false},
+		{"process singleton", errors.New("ProcessSingleton lock"), true},
+		{"singleton lock", errors.New("SingletonLock"), true},
+		{"other", errors.New("boom"), false},
+	}
+	for _, tc := range cases {
+		if got := isProfileLockError(tc.err); got != tc.want {
+			t.Fatalf("%s: expected %v, got %v", tc.name, tc.want, got)
+		}
 	}
 }
