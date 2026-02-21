@@ -11,18 +11,18 @@ import (
 )
 
 type Options struct {
-	Interactive bool
-	Cursor      bool
-	Compact     bool
-	Depth       int
-	Selector    string
+	Interactive bool   `json:"interactive,omitempty"`
+	Cursor      bool   `json:"cursor,omitempty"`
+	Compact     bool   `json:"compact,omitempty"`
+	Depth       int    `json:"depth,omitempty"`
+	Selector    string `json:"selector,omitempty"`
 }
 
 type Ref struct {
-	BackendNodeID proto.DOMBackendNodeID
-	Role          string
-	Name          string
-	Selector      string
+	BackendNodeID proto.DOMBackendNodeID `json:"backendNodeId,omitempty"`
+	Role          string                 `json:"role,omitempty"`
+	Name          string                 `json:"name,omitempty"`
+	Selector      string                 `json:"selector,omitempty"`
 }
 
 type RefMap map[string]Ref

@@ -14,8 +14,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strings"
+	"sync"
 	"syscall"
+	"time"
 
+	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/launcher"
+	"github.com/go-rod/rod/lib/proto"
 	"roderik/internal/agent/protocol"
 	"roderik/internal/agent/snapshot"
 	"roderik/internal/appdirs"
@@ -37,7 +43,10 @@ type Config struct {
 }
 
 type Session struct {
-	Refs map[string]snapshot.Ref
+	mu      sync.Mutex
+	Browser *rod.Browser
+	Page    *rod.Page
+	Refs    map[string]snapshot.Ref
 }
 
 func Run(ctx context.Context, cfg Config) error {
@@ -259,6 +268,14 @@ func dispatch(line []byte, session *Session) protocol.Response {
 		return successResponse(req.ID, map[string]string{"message": "pong"})
 	case "snapshot":
 		return handleSnapshot(req, session)
+	case "open":
+		return handleOpen(req, session)
+	case "click":
+		return handleClick(req, session)
+	case "fill":
+		return handleFill(req, session)
+	case "type":
+		return handleType(req, session)
 	default:
 		return errorResponse(req.ID, fmt.Errorf("unknown action %q", req.Action))
 	}
@@ -272,7 +289,219 @@ func handleSnapshot(req protocol.Request, session *Session) protocol.Response {
 	if session == nil {
 		return errorResponse(req.ID, errors.New("snapshot: missing session"))
 	}
-	return successResponse(req.ID, map[string]any{"options": params})
+	page, err := ensurePage(session)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	result, err := snapshot.Snapshot(page, params)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	session.mu.Lock()
+	session.Refs = result.Refs
+	session.mu.Unlock()
+	return successResponse(req.ID, map[string]any{"text": result.Text, "refs": result.Refs})
+}
+
+type openParams struct {
+	URL string `json:"url"`
+}
+
+func handleOpen(req protocol.Request, session *Session) protocol.Response {
+	var params openParams
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("open params: %w", err))
+	}
+	if params.URL == "" {
+		return errorResponse(req.ID, errors.New("open: url required"))
+	}
+	page, err := ensurePage(session)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	nav := page.Timeout(30 * time.Second)
+	defer func() {
+		session.mu.Lock()
+		session.Page = nav.CancelTimeout()
+		session.mu.Unlock()
+	}()
+	if err := nav.Navigate(params.URL); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("open: navigate: %w", err))
+	}
+	if err := nav.WaitLoad(); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("open: wait load: %w", err))
+	}
+	session.mu.Lock()
+	session.Refs = make(map[string]snapshot.Ref)
+	session.mu.Unlock()
+	return successResponse(req.ID, map[string]any{"url": params.URL})
+}
+
+type targetParams struct {
+	Target string `json:"target"`
+}
+
+type targetTextParams struct {
+	Target string `json:"target"`
+	Text   string `json:"text"`
+}
+
+func handleClick(req protocol.Request, session *Session) protocol.Response {
+	params, err := parseTargetParams(req.Params)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	el, err := resolveTarget(session, params.Target)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	if err := el.Click(proto.InputMouseButtonLeft, 1); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("click: %w", err))
+	}
+	return successResponse(req.ID, map[string]any{"target": params.Target})
+}
+
+func handleFill(req protocol.Request, session *Session) protocol.Response {
+	params, err := parseTargetTextParams(req.Params)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	el, err := resolveTarget(session, params.Target)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	if err := el.Input(params.Text); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("fill: %w", err))
+	}
+	return successResponse(req.ID, map[string]any{"target": params.Target})
+}
+
+func handleType(req protocol.Request, session *Session) protocol.Response {
+	params, err := parseTargetTextParams(req.Params)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	el, err := resolveTarget(session, params.Target)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	if err := el.Input(params.Text); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("type: %w", err))
+	}
+	return successResponse(req.ID, map[string]any{"target": params.Target})
+}
+
+func parseTargetParams(raw json.RawMessage) (targetParams, error) {
+	var params targetParams
+	if err := json.Unmarshal(raw, &params); err != nil {
+		return targetParams{}, fmt.Errorf("params: %w", err)
+	}
+	if params.Target == "" {
+		return targetParams{}, errors.New("target required")
+	}
+	return params, nil
+}
+
+func parseTargetTextParams(raw json.RawMessage) (targetTextParams, error) {
+	var params targetTextParams
+	if err := json.Unmarshal(raw, &params); err != nil {
+		return targetTextParams{}, fmt.Errorf("params: %w", err)
+	}
+	if params.Target == "" {
+		return targetTextParams{}, errors.New("target required")
+	}
+	return params, nil
+}
+
+func resolveTarget(session *Session, target string) (*rod.Element, error) {
+	if session == nil {
+		return nil, errors.New("missing session")
+	}
+	session.mu.Lock()
+	page := session.Page
+	refs := session.Refs
+	session.mu.Unlock()
+
+	if page == nil {
+		return nil, errors.New("no active page")
+	}
+	if strings.HasPrefix(target, "@") {
+		return snapshot.ResolveRef(page, refs, target)
+	}
+	return page.Element(target)
+}
+
+func ensurePage(session *Session) (*rod.Page, error) {
+	if session == nil {
+		return nil, errors.New("missing session")
+	}
+	session.mu.Lock()
+	if session.Page != nil {
+		page := session.Page
+		session.mu.Unlock()
+		return page, nil
+	}
+	session.mu.Unlock()
+
+	browser, err := ensureBrowser(session)
+	if err != nil {
+		return nil, err
+	}
+	page, err := browser.Page(proto.TargetCreateTarget{URL: "about:blank"})
+	if err != nil {
+		return nil, fmt.Errorf("create page: %w", err)
+	}
+
+	session.mu.Lock()
+	session.Page = page
+	session.mu.Unlock()
+	return page, nil
+}
+
+func ensureBrowser(session *Session) (*rod.Browser, error) {
+	session.mu.Lock()
+	if session.Browser != nil {
+		browser := session.Browser
+		session.mu.Unlock()
+		return browser, nil
+	}
+	session.mu.Unlock()
+
+	userData, err := appdirs.UserDataDir()
+	if err != nil {
+		return nil, err
+	}
+	profileDir := filepath.Join(userData, "agent")
+	if err := appdirs.EnsureDir(profileDir); err != nil {
+		return nil, fmt.Errorf("ensure profile dir: %w", err)
+	}
+
+	path, found := launcher.LookPath()
+	if !found {
+		return nil, errors.New("browser executable path not found")
+	}
+	controlURL, err := launcher.New().Bin(path).
+		Set("disable-web-security").
+		Set("disable-setuid-sandbox").
+		Set("no-sandbox").
+		Set("no-first-run", "true").
+		Set("disable-gpu").
+		Set("user-data-dir", profileDir).
+		Headless(true).
+		Launch()
+	if err != nil {
+		return nil, fmt.Errorf("launch browser: %w", err)
+	}
+
+	browser := rod.New().ControlURL(controlURL)
+	if err := browser.Connect(); err != nil {
+		return nil, fmt.Errorf("connect browser: %w", err)
+	}
+
+	session.mu.Lock()
+	session.Browser = browser
+	session.mu.Unlock()
+	return browser, nil
 }
 
 func successResponse(id string, data any) protocol.Response {
