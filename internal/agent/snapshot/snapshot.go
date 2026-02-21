@@ -32,6 +32,11 @@ type Result struct {
 	Refs RefMap
 }
 
+type ProbeItem struct {
+	Selector string
+	Name     string
+}
+
 func ParseOptions(raw json.RawMessage) (Options, error) {
 	if len(raw) == 0 {
 		return Options{}, nil
@@ -65,7 +70,15 @@ func Snapshot(page *rod.Page, opts Options) (Result, error) {
 		return Result{}, fmt.Errorf("snapshot: query ax tree: %w", err)
 	}
 
-	return BuildFromTree(tree, opts), nil
+	result := BuildFromTree(tree, opts)
+	if opts.Cursor {
+		probes, err := ProbeCursorSelectors(page)
+		if err != nil {
+			return Result{}, err
+		}
+		result = AppendProbes(result, probes)
+	}
+	return result, nil
 }
 
 func BuildFromTree(tree *proto.AccessibilityQueryAXTreeResult, opts Options) Result {
@@ -146,6 +159,35 @@ func BuildFromTree(tree *proto.AccessibilityQueryAXTreeResult, opts Options) Res
 	walk(idMap[rootID], 0)
 
 	return Result{Text: strings.TrimRight(sb.String(), "\n"), Refs: refs}
+}
+
+func AppendProbes(result Result, probes []ProbeItem) Result {
+	if len(probes) == 0 {
+		return result
+	}
+	refs := result.Refs
+	if refs == nil {
+		refs = RefMap{}
+	}
+	index := nextRefIndex(refs)
+	var sb strings.Builder
+	if result.Text != "" {
+		sb.WriteString(result.Text)
+		sb.WriteString("\n")
+	}
+	for _, probe := range probes {
+		index++
+		label := fmt.Sprintf("@e%d", index)
+		refs[label] = Ref{Selector: probe.Selector, Role: "cursor", Name: probe.Name}
+		name := strings.TrimSpace(probe.Name)
+		if name == "" {
+			name = probe.Selector
+		}
+		fmt.Fprintf(&sb, "%s cursor: %s\n", label, name)
+	}
+	result.Text = strings.TrimRight(sb.String(), "\n")
+	result.Refs = refs
+	return result
 }
 
 func ResolveRef(page *rod.Page, refs RefMap, id string) (*rod.Element, error) {
@@ -240,6 +282,21 @@ func isInteractiveRole(role string) bool {
 	default:
 		return false
 	}
+}
+
+func nextRefIndex(refs RefMap) int {
+	max := 0
+	for key := range refs {
+		if strings.HasPrefix(key, "@e") {
+			var n int
+			if _, err := fmt.Sscanf(key, "@e%d", &n); err == nil {
+				if n > max {
+					max = n
+				}
+			}
+		}
+	}
+	return max
 }
 
 func markInteractive(root proto.AccessibilityAXNodeID, children map[proto.AccessibilityAXNodeID][]*proto.AccessibilityAXNode, idMap map[proto.AccessibilityAXNodeID]*proto.AccessibilityAXNode, keep map[proto.AccessibilityAXNodeID]bool) bool {
