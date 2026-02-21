@@ -42,3 +42,5 @@
 2026-02-21: Created P3 ticket roderik-8gw for ref invalidation signaling; inspected agent-browser ref handling/diff support.
 2026-02-21: Added docs/easycon-agent-client-shortest-path.md and closed roderik-7au.
 2026-02-21: Added agent content/evaluate (get_html/run_js aliases) commands and closed roderik-rne.
+
+- roderik-due: tracked credential spec in ticket and committed docs updates.
