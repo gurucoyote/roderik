@@ -16,8 +16,8 @@ func ProbeCursorSelectors(page *rod.Page) ([]ProbeItem, error) {
 		return nil, fmt.Errorf("probe: nil page")
 	}
 	res, err := page.Eval(`() => {
-		const selectors = [];
 		const list = [];
+		const seen = new Set();
 		const nodes = Array.from(document.querySelectorAll('*'));
 		const isInteractiveTag = (el) => {
 			const tag = el.tagName.toLowerCase();
@@ -31,21 +31,54 @@ func ProbeCursorSelectors(page *rod.Page) ([]ProbeItem, error) {
 			if (tabindex !== null && parseInt(tabindex, 10) >= 0) return true;
 			return false;
 		};
-		const selectorFor = (el) => {
-			if (el.id) return '#' + CSS.escape(el.id);
-			let sel = el.tagName.toLowerCase();
-			if (el.classList.length > 0) {
-				sel += '.' + Array.from(el.classList).map(c => CSS.escape(c)).join('.');
+		const esc = (s) => CSS.escape(s);
+		const unique = (sel) => {
+			try { return document.querySelectorAll(sel).length === 1; } catch { return false; }
+		};
+		const attrSel = (name, val) => {
+			if (!val) return '';
+			const sel = '[' + name + '="' + esc(val) + '"]';
+			return unique(sel) ? sel : '';
+		};
+		const buildPath = (el) => {
+			let parts = [];
+			let node = el;
+			while (node && node.nodeType === 1 && node.tagName.toLowerCase() !== 'html') {
+				const tag = node.tagName.toLowerCase();
+				let index = 1;
+				let sib = node;
+				while ((sib = sib.previousElementSibling)) {
+					if (sib.tagName.toLowerCase() === tag) index++;
+				}
+				parts.unshift(tag + ':nth-of-type(' + index + ')');
+				const sel = parts.join(' > ');
+				if (unique(sel)) return sel;
+				node = node.parentElement;
 			}
-			return sel;
+			return parts.join(' > ');
+		};
+		const selectorFor = (el) => {
+			if (el.id) {
+				const sel = '#' + esc(el.id);
+				if (unique(sel)) return sel;
+			}
+			const dataTest = el.getAttribute('data-testid') || el.getAttribute('data-test') || el.getAttribute('data-qa');
+			let sel = attrSel('data-testid', dataTest) || attrSel('data-test', dataTest) || attrSel('data-qa', dataTest);
+			if (sel) return sel;
+			sel = attrSel('name', el.getAttribute('name'));
+			if (sel) return sel;
+			sel = attrSel('aria-label', el.getAttribute('aria-label'));
+			if (sel) return sel;
+			sel = attrSel('title', el.getAttribute('title'));
+			if (sel) return sel;
+			return buildPath(el);
 		};
 		for (const el of nodes) {
 			if (el.disabled) continue;
 			if (!isInteractiveTag(el) && !isClickable(el)) continue;
 			const sel = selectorFor(el);
-			if (!sel) continue;
-			if (selectors.includes(sel)) continue;
-			selectors.push(sel);
+			if (!sel || seen.has(sel)) continue;
+			seen.add(sel);
 			const name = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim();
 			list.push({selector: sel, name});
 		}

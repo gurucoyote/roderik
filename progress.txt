@@ -25,3 +25,4 @@
 2026-02-21: Added agent wait action with selector/ms/url/text/load/fn handling; daemon tests pass.
 2026-02-21: Added cursor-interactive probe for snapshot (-C) with DOM scan and selector refs; snapshot tests pass.
 2026-02-21: Invalidated snapshot refs after click/fill/type interactions; daemon tests pass.
+2026-02-21: Improved cursor probe selectors (ID/data-attrs/nth-of-type) and added opt-in browser integration test.
