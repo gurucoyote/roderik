@@ -1,0 +1,264 @@
+package snapshot
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/proto"
+)
+
+type Options struct {
+	Interactive bool
+	Cursor      bool
+	Compact     bool
+	Depth       int
+	Selector    string
+}
+
+type Ref struct {
+	BackendNodeID proto.DOMBackendNodeID
+	Role          string
+	Name          string
+	Selector      string
+}
+
+type RefMap map[string]Ref
+
+type Result struct {
+	Text string
+	Refs RefMap
+}
+
+func ParseOptions(raw json.RawMessage) (Options, error) {
+	if len(raw) == 0 {
+		return Options{}, nil
+	}
+	var opts Options
+	if err := json.Unmarshal(raw, &opts); err != nil {
+		return Options{}, fmt.Errorf("snapshot params: %w", err)
+	}
+	return opts, nil
+}
+
+func Snapshot(page *rod.Page, opts Options) (Result, error) {
+	if page == nil {
+		return Result{}, fmt.Errorf("snapshot: nil page")
+	}
+	if err := (proto.AccessibilityEnable{}).Call(page); err != nil {
+		return Result{}, fmt.Errorf("snapshot: enable accessibility: %w", err)
+	}
+
+	query := proto.AccessibilityQueryAXTree{}
+	if opts.Selector != "" {
+		backendID, err := backendNodeIDForSelector(page, opts.Selector)
+		if err != nil {
+			return Result{}, err
+		}
+		query.BackendNodeID = backendID
+	}
+
+	tree, err := query.Call(page)
+	if err != nil {
+		return Result{}, fmt.Errorf("snapshot: query ax tree: %w", err)
+	}
+
+	return BuildFromTree(tree, opts), nil
+}
+
+func BuildFromTree(tree *proto.AccessibilityQueryAXTreeResult, opts Options) Result {
+	if tree == nil || len(tree.Nodes) == 0 {
+		return Result{Text: "", Refs: RefMap{}}
+	}
+
+	idMap := make(map[proto.AccessibilityAXNodeID]*proto.AccessibilityAXNode, len(tree.Nodes))
+	children := make(map[proto.AccessibilityAXNodeID][]*proto.AccessibilityAXNode)
+	for _, node := range tree.Nodes {
+		idMap[node.NodeID] = node
+		children[node.ParentID] = append(children[node.ParentID], node)
+	}
+
+	var rootID proto.AccessibilityAXNodeID
+	if nodes := children[proto.AccessibilityAXNodeID("")]; len(nodes) > 0 {
+		rootID = nodes[0].NodeID
+	} else {
+		rootID = tree.Nodes[0].NodeID
+	}
+
+	for _, list := range children {
+		sort.Slice(list, func(i, j int) bool {
+			return list[i].NodeID < list[j].NodeID
+		})
+	}
+
+	keep := map[proto.AccessibilityAXNodeID]bool{}
+	if opts.Interactive || opts.Cursor {
+		markInteractive(rootID, children, idMap, keep)
+	} else {
+		for _, node := range tree.Nodes {
+			if !node.Ignored {
+				keep[node.NodeID] = true
+			}
+		}
+	}
+
+	refs := RefMap{}
+	var sb strings.Builder
+	refIndex := 0
+
+	var walk func(node *proto.AccessibilityAXNode, depth int)
+	walk = func(node *proto.AccessibilityAXNode, depth int) {
+		if node == nil || node.Ignored {
+			return
+		}
+		if opts.Depth > 0 && depth > opts.Depth {
+			return
+		}
+		if !keep[node.NodeID] {
+			return
+		}
+
+		role := nodeRole(node)
+		name := nodeName(node)
+		label := formatLabel(role, name, opts.Compact)
+
+		refLabel := ""
+		if shouldRef(node) {
+			refIndex++
+			refLabel = fmt.Sprintf("@e%d", refIndex)
+			refs[refLabel] = Ref{BackendNodeID: node.BackendDOMNodeID, Role: role, Name: name}
+		}
+
+		indent := strings.Repeat("  ", depth)
+		if refLabel != "" {
+			fmt.Fprintf(&sb, "%s%s %s\n", indent, refLabel, label)
+		} else {
+			fmt.Fprintf(&sb, "%s%s\n", indent, label)
+		}
+
+		for _, child := range children[node.NodeID] {
+			walk(child, depth+1)
+		}
+	}
+
+	walk(idMap[rootID], 0)
+
+	return Result{Text: strings.TrimRight(sb.String(), "\n"), Refs: refs}
+}
+
+func ResolveRef(page *rod.Page, refs RefMap, id string) (*rod.Element, error) {
+	ref, ok := refs[id]
+	if !ok {
+		return nil, fmt.Errorf("unknown ref %q", id)
+	}
+	return Resolve(page, ref)
+}
+
+func Resolve(page *rod.Page, ref Ref) (*rod.Element, error) {
+	if page == nil {
+		return nil, fmt.Errorf("resolve: nil page")
+	}
+	if ref.BackendNodeID != proto.DOMBackendNodeID(0) {
+		resolved, err := proto.DOMResolveNode{BackendNodeID: ref.BackendNodeID}.Call(page)
+		if err != nil {
+			return nil, fmt.Errorf("resolve backend node: %w", err)
+		}
+		return page.ElementFromObject(resolved.Object)
+	}
+	if ref.Selector != "" {
+		return page.Element(ref.Selector)
+	}
+	return nil, fmt.Errorf("resolve: ref has no backend node or selector")
+}
+
+func backendNodeIDForSelector(page *rod.Page, selector string) (proto.DOMBackendNodeID, error) {
+	doc, err := proto.DOMGetDocument{}.Call(page)
+	if err != nil {
+		return 0, fmt.Errorf("snapshot: get document: %w", err)
+	}
+	nodeID, err := proto.DOMQuerySelector{NodeID: doc.Root.NodeID, Selector: selector}.Call(page)
+	if err != nil {
+		return 0, fmt.Errorf("snapshot: query selector: %w", err)
+	}
+	if nodeID.NodeID == 0 {
+		return 0, fmt.Errorf("snapshot: selector not found")
+	}
+	node, err := proto.DOMDescribeNode{NodeID: nodeID.NodeID}.Call(page)
+	if err != nil {
+		return 0, fmt.Errorf("snapshot: describe node: %w", err)
+	}
+	return node.Node.BackendNodeID, nil
+}
+
+func nodeRole(node *proto.AccessibilityAXNode) string {
+	if node.Role == nil {
+		return ""
+	}
+	return node.Role.Value.String()
+}
+
+func nodeName(node *proto.AccessibilityAXNode) string {
+	if node.Name == nil {
+		return ""
+	}
+	return strings.TrimSpace(node.Name.Value.String())
+}
+
+func formatLabel(role, name string, compact bool) string {
+	if compact {
+		if name != "" {
+			return name
+		}
+		return role
+	}
+	if name == "" {
+		return role
+	}
+	if role == "" {
+		return name
+	}
+	return fmt.Sprintf("%s: %s", role, name)
+}
+
+func shouldRef(node *proto.AccessibilityAXNode) bool {
+	if node.BackendDOMNodeID == proto.DOMBackendNodeID(0) {
+		return false
+	}
+	role := nodeRole(node)
+	if role == "" {
+		return false
+	}
+	return isInteractiveRole(role)
+}
+
+func isInteractiveRole(role string) bool {
+	switch role {
+	case "button", "link", "textbox", "combobox", "checkbox", "radio", "listbox", "option", "menuitem", "switch", "tab", "tablist", "menuitemcheckbox", "menuitemradio":
+		return true
+	default:
+		return false
+	}
+}
+
+func markInteractive(root proto.AccessibilityAXNodeID, children map[proto.AccessibilityAXNodeID][]*proto.AccessibilityAXNode, idMap map[proto.AccessibilityAXNodeID]*proto.AccessibilityAXNode, keep map[proto.AccessibilityAXNodeID]bool) bool {
+	var walk func(id proto.AccessibilityAXNodeID) bool
+	walk = func(id proto.AccessibilityAXNodeID) bool {
+		var interactive bool
+		for _, child := range children[id] {
+			if walk(child.NodeID) {
+				interactive = true
+			}
+		}
+		node := idMap[id]
+		if node != nil && isInteractiveRole(nodeRole(node)) {
+			interactive = true
+		}
+		if interactive {
+			keep[id] = true
+		}
+		return interactive
+	}
+	return walk(root)
+}

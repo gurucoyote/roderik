@@ -17,6 +17,7 @@ import (
 	"syscall"
 
 	"roderik/internal/agent/protocol"
+	"roderik/internal/agent/snapshot"
 	"roderik/internal/appdirs"
 )
 
@@ -33,6 +34,10 @@ var (
 
 type Config struct {
 	Session string
+}
+
+type Session struct {
+	Refs map[string]snapshot.Ref
 }
 
 func Run(ctx context.Context, cfg Config) error {
@@ -77,6 +82,8 @@ func Run(ctx context.Context, cfg Config) error {
 		}
 	}()
 
+	sessionState := NewSession()
+
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
@@ -92,11 +99,15 @@ func Run(ctx context.Context, cfg Config) error {
 		}
 
 		go func() {
-			if err := handleConn(ctx, conn); err != nil {
+			if err := handleConn(ctx, conn, sessionState); err != nil {
 				log.Printf("[AGENT] connection error: %v", err)
 			}
 		}()
 	}
+}
+
+func NewSession() *Session {
+	return &Session{Refs: make(map[string]snapshot.Ref)}
 }
 
 func DefaultSession() string {
@@ -181,7 +192,7 @@ func listenTCP(session, socketDir string) (net.Listener, func(), error) {
 	return ln, cleanup, nil
 }
 
-func handleConn(ctx context.Context, conn net.Conn) error {
+func handleConn(ctx context.Context, conn net.Conn, session *Session) error {
 	defer conn.Close()
 
 	reader := bufio.NewReader(conn)
@@ -205,7 +216,7 @@ func handleConn(ctx context.Context, conn net.Conn) error {
 			continue
 		}
 
-		resp := dispatch(line)
+		resp := dispatch(line, session)
 		if err := protocol.EncodeResponse(writer, resp); err != nil {
 			return err
 		}
@@ -237,7 +248,7 @@ func bytesTrimRight(line []byte) []byte {
 	return line
 }
 
-func dispatch(line []byte) protocol.Response {
+func dispatch(line []byte, session *Session) protocol.Response {
 	req, err := protocol.DecodeRequest(line)
 	if err != nil {
 		return errorResponse(bestEffortID(line), err)
@@ -246,9 +257,22 @@ func dispatch(line []byte) protocol.Response {
 	switch req.Action {
 	case "ping":
 		return successResponse(req.ID, map[string]string{"message": "pong"})
+	case "snapshot":
+		return handleSnapshot(req, session)
 	default:
 		return errorResponse(req.ID, fmt.Errorf("unknown action %q", req.Action))
 	}
+}
+
+func handleSnapshot(req protocol.Request, session *Session) protocol.Response {
+	params, err := snapshot.ParseOptions(req.Params)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	if session == nil {
+		return errorResponse(req.ID, errors.New("snapshot: missing session"))
+	}
+	return successResponse(req.ID, map[string]any{"options": params})
 }
 
 func successResponse(id string, data any) protocol.Response {

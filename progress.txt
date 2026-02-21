@@ -19,3 +19,4 @@
 2026-02-21: Implemented internal/agent/protocol with NDJSON validation + tests; go test ./internal/agent/protocol passes.
 2026-02-21: Added agent-daemon scaffold with socket/port handling, ping action, and daemon tests; go test ./internal/agent/daemon passes.
 2026-02-21: Added agent-client subcommand with parsing + daemon autostart transport; tests for CLI parsing pass.
+2026-02-21: Added agent snapshot package with AX-tree refs + options parsing, plus daemon wiring for snapshot action; tests pass for snapshot and daemon.

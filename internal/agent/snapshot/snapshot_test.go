@@ -1,0 +1,91 @@
+package snapshot
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/go-rod/rod/lib/proto"
+	"github.com/ysmood/gson"
+)
+
+func TestBuildFromTreeAssignsRefs(t *testing.T) {
+	tree := &proto.AccessibilityQueryAXTreeResult{
+		Nodes: []*proto.AccessibilityAXNode{
+			{
+				NodeID: proto.AccessibilityAXNodeID("1"),
+				Role:   axRole("WebArea"),
+			},
+			{
+				NodeID:           proto.AccessibilityAXNodeID("2"),
+				ParentID:         proto.AccessibilityAXNodeID("1"),
+				Role:             axRole("button"),
+				Name:             axName("Submit"),
+				BackendDOMNodeID: proto.DOMBackendNodeID(10),
+			},
+			{
+				NodeID:   proto.AccessibilityAXNodeID("3"),
+				ParentID: proto.AccessibilityAXNodeID("1"),
+				Role:     axRole("StaticText"),
+				Name:     axName("Hello"),
+			},
+		},
+	}
+
+	result := BuildFromTree(tree, Options{})
+	if len(result.Refs) != 1 {
+		t.Fatalf("expected 1 ref, got %d", len(result.Refs))
+	}
+	ref, ok := result.Refs["@e1"]
+	if !ok {
+		t.Fatalf("expected @e1 ref")
+	}
+	if ref.BackendNodeID != proto.DOMBackendNodeID(10) {
+		t.Fatalf("unexpected backend id: %v", ref.BackendNodeID)
+	}
+	if ref.Role != "button" || ref.Name != "Submit" {
+		t.Fatalf("unexpected ref data: %#v", ref)
+	}
+}
+
+func TestBuildFromTreeInteractiveFilters(t *testing.T) {
+	tree := &proto.AccessibilityQueryAXTreeResult{
+		Nodes: []*proto.AccessibilityAXNode{
+			{
+				NodeID: proto.AccessibilityAXNodeID("1"),
+				Role:   axRole("WebArea"),
+			},
+			{
+				NodeID:           proto.AccessibilityAXNodeID("2"),
+				ParentID:         proto.AccessibilityAXNodeID("1"),
+				Role:             axRole("button"),
+				Name:             axName("Submit"),
+				BackendDOMNodeID: proto.DOMBackendNodeID(10),
+			},
+			{
+				NodeID:   proto.AccessibilityAXNodeID("3"),
+				ParentID: proto.AccessibilityAXNodeID("1"),
+				Role:     axRole("paragraph"),
+				Name:     axName("Body"),
+			},
+		},
+	}
+
+	result := BuildFromTree(tree, Options{Interactive: true})
+	if len(result.Refs) != 1 {
+		t.Fatalf("expected 1 ref, got %d", len(result.Refs))
+	}
+	if !strings.Contains(result.Text, "button") {
+		t.Fatalf("expected button in output, got %q", result.Text)
+	}
+	if strings.Contains(result.Text, "paragraph") {
+		t.Fatalf("expected non-interactive nodes to be filtered, got %q", result.Text)
+	}
+}
+
+func axRole(role string) *proto.AccessibilityAXValue {
+	return &proto.AccessibilityAXValue{Type: proto.AccessibilityAXValueTypeRole, Value: gson.New(role)}
+}
+
+func axName(name string) *proto.AccessibilityAXValue {
+	return &proto.AccessibilityAXValue{Type: proto.AccessibilityAXValueTypeString, Value: gson.New(name)}
+}
