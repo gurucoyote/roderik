@@ -1,0 +1,166 @@
+# Agent Daemon + Client Spec
+
+## Summary
+Introduce `roderik agent-daemon` and `roderik agent-client` as new subcommands. The daemon is a long-running local service that owns Rod browser sessions, snapshots, and refs. The client is a stateless CLI that speaks a lightweight JSON-line protocol over a local socket to the daemon, similar to agent-browser's daemon model. This is a clean, fresh implementation that shares internal helpers where appropriate while not reusing existing Cobra/REPL commands.
+
+## Goals
+- Provide an agent-browser-like CLI experience without Playwright/Node.
+- Make snapshot+refs the primary interaction model.
+- Keep existing `roderik` CLI/MCP behavior unchanged.
+- Use a minimal, low-latency local protocol (NDJSON) between client and daemon.
+
+## Non-Goals (Phase 1)
+- Expose the full agent-browser command set.
+- Replace the existing REPL, MCP server, or CLI flow.
+- Support remote or network-exposed daemon endpoints.
+
+## Fresh Start Boundaries
+- `agent-daemon` and `agent-client` must not import `cmd/` (Cobra/REPL handlers).
+- Shared logic should live in `internal/agent/*` packages; existing helpers may be lifted into these packages as needed.
+
+## UX Overview
+
+### Daemon
+```
+roderik agent-daemon [flags]
+```
+- Starts and owns local browser sessions.
+- Listens on a local socket/port.
+- Manages ref caches and session state.
+
+### Client
+```
+roderik agent-client <command> [args...]
+```
+- Stateless CLI that sends a single command and prints a response.
+- `--json` prints raw response data.
+- `--session` selects the session name.
+- Auto-starts the daemon if it is not already running.
+
+## Transport & Protocol
+
+### Transport
+- Unix/macOS/Linux: Unix domain socket per session at `~/.roderik/agent/<session>.sock`.
+- Windows: localhost TCP port per session, with `~/.roderik/agent/<session>.port` as the discovery file.
+
+### Session Naming
+- Sessions must match `^[a-zA-Z0-9_-]+$`.
+
+### Message Framing
+- NDJSON (one JSON object per line).
+
+### Request
+```
+{ "version": 1, "id": "r123", "action": "snapshot", "params": { "interactive": true } }
+```
+
+### Response
+```
+{ "version": 1, "id": "r123", "success": true, "data": { "snapshot": "...", "refs": { ... } } }
+```
+
+### Error
+```
+{ "version": 1, "id": "r123", "success": false, "error": "message" }
+```
+
+## Phase 1 Command Set
+
+### Navigation
+- `open <url>`
+
+### Snapshot + Refs
+- `snapshot [-i] [-C] [-c] [-d <n>] [-s <selector>]`
+
+### Interaction (selector or @ref)
+- `click <sel|@ref>`
+- `fill <sel|@ref> <text>`
+- `type <sel|@ref> <text>`
+- `select <sel|@ref> <value...>`
+- `check <sel|@ref>`
+- `uncheck <sel|@ref>`
+- `press <key>`
+- `scroll <dir> [px]`
+
+### Wait
+- `wait <selector|ms>`
+- `wait --url <pattern>`
+- `wait --text <text>`
+- `wait --load <load|domcontentloaded|networkidle>`
+- `wait --fn <js>`
+
+### Getters
+- `get text [sel|@ref]`
+- `get url`
+- `get title`
+
+### Capture
+- `screenshot [path] [--full] [--annotate]`
+- `pdf [path]`
+
+### State
+- `state save <path>`
+- `state load <path>`
+- `state list`
+- `state clear [name]`
+
+### Session
+- `close`
+
+## Snapshot + Refs Design
+
+### Inputs
+- Uses the Accessibility Tree via `proto.AccessibilityQueryAXTree`.
+- Optional `-C` cursor-interactive sweep (onclick, cursor:pointer, tabindex) via DOM JS probe.
+
+### Outputs
+- A compact, indented tree with refs (`@e1`) that target elements.
+- A ref map stored server-side per session.
+
+### Ref Lifecycle
+- Refs are invalidated on navigation (`open`, `PageFrameNavigated`).
+- DOM mutation invalidation is deferred (explicitly out of scope for Phase 1).
+- Snapshot regenerates the ref map and resets numbering.
+- Note: if refs are used after DOM changes without navigation, behavior may be stale; future work should invalidate on click/type or DOM mutation events.
+
+### Ref Resolution
+- Prefer `BackendNodeID` -> `proto.DOMResolveNode` -> `page.ElementFromObject`.
+- Fallback to selector when needed (cursor-interactive elements).
+
+## Daemon Responsibilities
+- Manage sessions (browser context, page list, ref cache).
+- Auto-launch browser on first command when needed.
+- Maintain ref cache and invalidate on navigation.
+- Provide state save/load across sessions.
+- Handle shutdown and cleanup of sockets.
+
+## Client Responsibilities
+- Parse CLI args to protocol requests.
+- Handle `--json` output.
+- Surface human-readable errors by default.
+
+## Package Structure
+
+New internal packages:
+- `internal/agent/protocol` (request/response types, parsing)
+- `internal/agent/daemon` (server, session manager)
+- `internal/agent/client` (connection, send/receive)
+- `internal/agent/snapshot` (AX snapshot + refs)
+
+New cobra commands:
+- `cmd/agent_daemon.go`
+- `cmd/agent_client.go`
+
+Reuse:
+- `internal/appdirs` for path resolution.
+- `browser/` for screenshot/pdf.
+
+## Testing (TDD)
+- Protocol parsing tests (valid/invalid JSON, required fields).
+- Snapshot tests against static HTML fixtures.
+- Ref resolution tests with navigation invalidation.
+- Daemon/client integration tests using temp sockets and fake sessions.
+- Command parsing tests for `agent-client` CLI.
+
+## Open Decisions
+- Depth of Phase 1 command parity with agent-browser.
