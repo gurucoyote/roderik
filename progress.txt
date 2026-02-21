@@ -21,3 +21,4 @@
 2026-02-21: Added agent-client subcommand with parsing + daemon autostart transport; tests for CLI parsing pass.
 2026-02-21: Added agent snapshot package with AX-tree refs + options parsing, plus daemon wiring for snapshot action; tests pass for snapshot and daemon.
 2026-02-21: Wired daemon snapshot to real Rod page with refs, added open/click/fill/type handlers and session browser bootstrap; go test ./internal/agent/daemon ./internal/agent/snapshot passes.
+2026-02-21: Added agent get url/title action handling in daemon with basic validation; daemon tests pass.

@@ -270,6 +270,8 @@ func dispatch(line []byte, session *Session) protocol.Response {
 		return handleSnapshot(req, session)
 	case "open":
 		return handleOpen(req, session)
+	case "get":
+		return handleGet(req, session)
 	case "click":
 		return handleClick(req, session)
 	case "fill":
@@ -346,6 +348,11 @@ type targetTextParams struct {
 	Text   string `json:"text"`
 }
 
+type getParams struct {
+	Field  string `json:"field"`
+	Target string `json:"target"`
+}
+
 func handleClick(req protocol.Request, session *Session) protocol.Response {
 	params, err := parseTargetParams(req.Params)
 	if err != nil {
@@ -389,6 +396,41 @@ func handleType(req protocol.Request, session *Session) protocol.Response {
 		return errorResponse(req.ID, fmt.Errorf("type: %w", err))
 	}
 	return successResponse(req.ID, map[string]any{"target": params.Target})
+}
+
+func handleGet(req protocol.Request, session *Session) protocol.Response {
+	var params getParams
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("get params: %w", err))
+	}
+	field := strings.ToLower(strings.TrimSpace(params.Field))
+	if field == "" {
+		return errorResponse(req.ID, errors.New("get: field required"))
+	}
+	page, err := ensurePage(session)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	var value string
+	switch field {
+	case "url":
+		info, err := page.Info()
+		if err != nil {
+			return errorResponse(req.ID, fmt.Errorf("get url: %w", err))
+		}
+		value = info.URL
+	case "title":
+		title, err := page.Eval("() => document.title")
+		if err != nil {
+			return errorResponse(req.ID, fmt.Errorf("get title: %w", err))
+		}
+		if title != nil {
+			value = title.Value.String()
+		}
+	default:
+		return errorResponse(req.ID, fmt.Errorf("get: unsupported field %q", field))
+	}
+	return successResponse(req.ID, map[string]any{"field": field, "value": value})
 }
 
 func parseTargetParams(raw json.RawMessage) (targetParams, error) {
