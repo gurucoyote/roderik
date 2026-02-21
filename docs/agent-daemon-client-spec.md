@@ -35,7 +35,7 @@ roderik agent-client <command> [args...]
 - Stateless CLI that sends a single command and prints a response.
 - `--json` prints raw response data.
 - `--session` selects the session name.
-- Auto-starts the daemon if it is not already running.
+- Auto-starts the daemon if it is not already running, launching it detached so it survives the client exit.
 
 ## Transport & Protocol
 

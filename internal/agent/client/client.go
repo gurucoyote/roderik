@@ -109,17 +109,32 @@ func startDaemon(ctx context.Context, cfg Config, session string) error {
 		}
 	}
 
-	cmd := exec.CommandContext(ctx, exe, "agent-daemon", "--session", session)
-	cmd.Dir = filepath.Dir(exe)
-	if cfg.Debug {
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
+	cmd, err := buildDaemonCommand(exe, session, cfg.Debug)
+	if err != nil {
+		return err
 	}
+	cmd.Dir = filepath.Dir(exe)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start daemon: %w", err)
 	}
+	if cmd.Process != nil {
+		_ = cmd.Process.Release()
+	}
 
 	return waitForDaemon(session, cfg.Timeout)
+}
+
+func buildDaemonCommand(exe, session string, debug bool) (*exec.Cmd, error) {
+	if exe == "" {
+		return nil, errors.New("daemon executable required")
+	}
+	cmd := exec.Command(exe, "agent-daemon", "--session", session)
+	prepareDaemonCommand(cmd)
+	if debug {
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+	}
+	return cmd, nil
 }
 
 func waitForDaemon(session string, timeout time.Duration) error {
