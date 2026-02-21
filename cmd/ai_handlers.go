@@ -3,9 +3,11 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
 	"github.com/mark3labs/mcp-go/mcp"
 	"roderik/browser"
@@ -78,7 +81,7 @@ func loadURLHandler(ctx context.Context, args map[string]interface{}) (aitools.R
 	toolDebug("[TOOLS] load_url CALLED args=%#v", args)
 
 	res, err := withPage(func() (aitools.Result, error) {
-		page, err := LoadURL(url)
+		page, finalURL, err := loadURLWithFallback(url)
 		if err != nil {
 			return aitools.Result{}, fmt.Errorf("load_url failed: %w", err)
 		}
@@ -92,6 +95,9 @@ func loadURLHandler(ctx context.Context, args map[string]interface{}) (aitools.R
 			return aitools.Result{}, fmt.Errorf("load_url failed to read page info: %w", err)
 		}
 		msg := fmt.Sprintf("navigated to %s", info.URL)
+		if finalURL != "" && finalURL != info.URL {
+			toolDebug("[TOOLS] load_url fallback used: %s -> %s", url, finalURL)
+		}
 		return aitools.Result{Text: msg}, nil
 	})
 	if err != nil {
@@ -100,6 +106,52 @@ func loadURLHandler(ctx context.Context, args map[string]interface{}) (aitools.R
 
 	toolDebug("[TOOLS] load_url RESULT: %q", res.Text)
 	return res, nil
+}
+
+func loadURLWithFallback(rawURL string) (*rod.Page, string, error) {
+	page, err := LoadURL(rawURL)
+	if err == nil {
+		return page, rawURL, nil
+	}
+	if !shouldRetryScheme(err) {
+		return nil, rawURL, err
+	}
+	altURL, ok := flipScheme(rawURL)
+	if !ok {
+		return nil, rawURL, err
+	}
+	altPage, altErr := LoadURL(altURL)
+	if altErr == nil {
+		return altPage, altURL, nil
+	}
+	return nil, rawURL, fmt.Errorf("primary load failed: %v; retry %s failed: %v", err, altURL, altErr)
+}
+
+func shouldRetryScheme(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	return strings.Contains(err.Error(), "timed out waiting for")
+}
+
+func flipScheme(rawURL string) (string, bool) {
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Scheme == "" {
+		return "", false
+	}
+	switch parsed.Scheme {
+	case "https":
+		parsed.Scheme = "http"
+		return parsed.String(), true
+	case "http":
+		parsed.Scheme = "https"
+		return parsed.String(), true
+	default:
+		return "", false
+	}
 }
 
 func textHandler(ctx context.Context, args map[string]interface{}) (aitools.Result, error) {
@@ -427,7 +479,7 @@ func toMarkdownHandler(ctx context.Context, args map[string]interface{}) (aitool
 				return aitools.Result{Text: text}, nil
 			}
 
-			page, err := LoadURL(rawURL)
+			page, finalURL, err := loadURLWithFallback(rawURL)
 			if err != nil {
 				return aitools.Result{}, fmt.Errorf("to_markdown failed to load url %q: %w", rawURL, err)
 			}
@@ -436,6 +488,10 @@ func toMarkdownHandler(ctx context.Context, args map[string]interface{}) (aitool
 				return aitools.Result{}, fmt.Errorf("to_markdown failed to select <body>: %w", err)
 			}
 			CurrentElement = body
+			if finalURL != "" && finalURL != rawURL {
+				toolDebug("[TOOLS] to_markdown fallback used: %s -> %s", rawURL, finalURL)
+				rawURL = finalURL
+			}
 		}
 
 		if CurrentElement == nil {

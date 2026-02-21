@@ -32,3 +32,4 @@
 2026-02-21: Added agent-client close handling in daemon to trigger shutdown; daemon tests pass.
 2026-02-21: Added agent-daemon fallback to temp profile on Chromium profile lock errors; daemon tests pass.
 2026-02-21: Added MCP tool timing/size logging for load_url/get_html/text/to_markdown.
+2026-02-21: Added load_url/to_markdown scheme fallback on navigation timeouts with helper tests.
