@@ -2,6 +2,7 @@ package client
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -43,5 +44,23 @@ func TestParsePing(t *testing.T) {
 	}
 	if cmd.Params != nil {
 		t.Fatalf("unexpected params: %#v", cmd.Params)
+	}
+}
+
+func TestParseUnsupportedCommands(t *testing.T) {
+	unsupported := []string{
+		"check",
+		"uncheck",
+		"select",
+		"scroll",
+		"screenshot",
+		"pdf",
+		"state",
+	}
+
+	for _, name := range unsupported {
+		if _, err := ParseCommand([]string{name}); err == nil || !strings.Contains(err.Error(), "unknown command") {
+			t.Fatalf("expected unknown command error for %q, got %v", name, err)
+		}
 	}
 }

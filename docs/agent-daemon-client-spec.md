@@ -76,11 +76,7 @@ roderik agent-client <command> [args...]
 - `click <sel|@ref>`
 - `fill <sel|@ref> <text>`
 - `type <sel|@ref> <text>`
-- `select <sel|@ref> <value...>`
-- `check <sel|@ref>`
-- `uncheck <sel|@ref>`
 - `press <key>` (keyboard press on the active element)
-- `scroll <dir> [px]`
 
 ### Wait
 - `wait <selector|ms>`
@@ -95,14 +91,10 @@ roderik agent-client <command> [args...]
 - `get title`
 
 ### Capture
-- `screenshot [path] [--full] [--annotate]`
-- `pdf [path]`
+Future work.
 
 ### State
-- `state save <path>`
-- `state load <path>`
-- `state list`
-- `state clear [name]`
+Future work.
 
 ### Session
 - `ping`
@@ -165,3 +157,15 @@ Reuse:
 
 ## Open Decisions
 - Depth of Phase 1 command parity with agent-browser.
+
+## Future Command Ideas
+- `select <sel|@ref> <value...>`
+- `check <sel|@ref>`
+- `uncheck <sel|@ref>`
+- `scroll <dir> [px]`
+- `screenshot [path] [--full] [--annotate]`
+- `pdf [path]`
+- `state save <path>`
+- `state load <path>`
+- `state list`
+- `state clear [name]`

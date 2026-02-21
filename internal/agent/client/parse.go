@@ -28,26 +28,16 @@ func ParseCommand(args []string) (ParsedCommand, error) {
 		return parseOpen(args[1:])
 	case "snapshot":
 		return parseSnapshot(args[1:])
-	case "click", "check", "uncheck":
+	case "click":
 		return parseTarget(args[0], args[1:])
 	case "fill", "type":
 		return parseTargetText(args[0], args[1:])
-	case "select":
-		return parseSelect(args[1:])
 	case "press":
 		return parsePress(args[1:])
-	case "scroll":
-		return parseScroll(args[1:])
 	case "wait":
 		return parseWait(args[1:])
 	case "get":
 		return parseGet(args[1:])
-	case "screenshot":
-		return parseScreenshot(args[1:])
-	case "pdf":
-		return parsePDF(args[1:])
-	case "state":
-		return parseState(args[1:])
 	case "close":
 		return ParsedCommand{Action: "close"}, nil
 	default:
