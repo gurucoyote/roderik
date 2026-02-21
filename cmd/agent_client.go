@@ -73,5 +73,6 @@ func init() {
 	agentClientCmd.Flags().StringVar(&agentClientDaemonPath, "daemon", "", "Path to daemon binary")
 	agentClientCmd.Flags().BoolVar(&agentClientJSON, "json", false, "Print raw JSON response")
 	agentClientCmd.Flags().BoolVar(&agentClientDebug, "debug", false, "Enable debug output")
+	agentClientCmd.Flags().SetInterspersed(false)
 	RootCmd.AddCommand(agentClientCmd)
 }

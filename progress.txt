@@ -28,3 +28,4 @@
 2026-02-21: Improved cursor probe selectors (ID/data-attrs/nth-of-type) and added opt-in browser integration test.
 2026-02-21: Skipped RootCmd PersistentPreRun for agent-daemon/agent-client to avoid unintended browser init.
 2026-02-21: Snapshot now defaults to body when selector missing and AX query fails; snapshot tests pass.
+2026-02-21: Agent-client flags no longer interspersed so snapshot -C/-s passes without --.
