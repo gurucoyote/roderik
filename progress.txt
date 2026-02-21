@@ -37,3 +37,4 @@
 2026-02-21: Claimed roderik-mov; added press action handler and key mapping with tests.
 2026-02-21: Claimed roderik-1f8; added ping command parsing and docs update.
 2026-02-21: Claimed roderik-2u5; pruned unsupported agent-client commands and updated docs/tests.
+2026-02-21: Claimed roderik-ag3; added skills/roderik/SKILL.md for agent-client usage.

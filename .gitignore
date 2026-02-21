@@ -11,6 +11,8 @@ kai
 !.beads/*.json
 .cache
 roderik*
+!skills/roderik/
+!skills/roderik/SKILL.md
 .modcache/
 *.log
 yttrans-cache/
