@@ -35,3 +35,4 @@
 2026-02-21: Added load_url/to_markdown scheme fallback on navigation timeouts with helper tests.
 2026-02-21: Claimed roderik-dgh; detached agent-client autostart daemon with new command helpers/tests.
 2026-02-21: Claimed roderik-mov; added press action handler and key mapping with tests.
+2026-02-21: Claimed roderik-1f8; added ping command parsing and docs update.

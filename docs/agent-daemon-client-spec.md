@@ -105,6 +105,7 @@ roderik agent-client <command> [args...]
 - `state clear [name]`
 
 ### Session
+- `ping`
 - `close`
 
 ## Snapshot + Refs Design

@@ -32,3 +32,16 @@ func TestParseOpen(t *testing.T) {
 		t.Fatalf("unexpected params: %#v", cmd.Params)
 	}
 }
+
+func TestParsePing(t *testing.T) {
+	cmd, err := ParseCommand([]string{"ping"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "ping" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	if cmd.Params != nil {
+		t.Fatalf("unexpected params: %#v", cmd.Params)
+	}
+}

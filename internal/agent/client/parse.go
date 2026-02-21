@@ -22,6 +22,8 @@ func ParseCommand(args []string) (ParsedCommand, error) {
 	}
 
 	switch args[0] {
+	case "ping":
+		return ParsedCommand{Action: "ping"}, nil
 	case "open":
 		return parseOpen(args[1:])
 	case "snapshot":
