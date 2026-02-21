@@ -1,0 +1,145 @@
+package client
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"roderik/internal/agent/daemon"
+	"roderik/internal/agent/protocol"
+)
+
+const defaultDialTimeout = 3 * time.Second
+
+var ErrNoDaemon = errors.New("daemon not running")
+
+type Config struct {
+	Session    string
+	DaemonPath string
+	Debug      bool
+	Timeout    time.Duration
+}
+
+func Send(ctx context.Context, cfg Config, req protocol.Request) (protocol.Response, error) {
+	session := cfg.Session
+	if session == "" {
+		session = daemon.DefaultSession()
+	}
+	if err := daemon.ValidateSessionName(session); err != nil {
+		return protocol.Response{}, err
+	}
+
+	conn, err := dial(session, cfg.Timeout)
+	if err != nil {
+		if cfg.Debug {
+			log.Printf("[AGENT] dial failed: %v", err)
+		}
+		if err := startDaemon(ctx, cfg, session); err != nil {
+			return protocol.Response{}, err
+		}
+		conn, err = dial(session, cfg.Timeout)
+		if err != nil {
+			return protocol.Response{}, ErrNoDaemon
+		}
+	}
+	defer conn.Close()
+
+	writer := bufio.NewWriter(conn)
+	if err := protocol.EncodeRequest(writer, req); err != nil {
+		return protocol.Response{}, err
+	}
+	if err := writer.Flush(); err != nil {
+		return protocol.Response{}, err
+	}
+
+	reader := bufio.NewReader(conn)
+	line, err := reader.ReadBytes('\n')
+	if err != nil {
+		return protocol.Response{}, err
+	}
+	return protocol.DecodeResponse(bytesTrimRight(line))
+}
+
+func dial(session string, timeout time.Duration) (net.Conn, error) {
+	if timeout <= 0 {
+		timeout = defaultDialTimeout
+	}
+
+	if runtime.GOOS == "windows" {
+		portFile, err := daemon.SocketPath(session)
+		if err != nil {
+			return nil, err
+		}
+		portBytes, err := os.ReadFile(portFile)
+		if err != nil {
+			return nil, err
+		}
+		port, err := strconv.Atoi(strings.TrimSpace(string(portBytes)))
+		if err != nil {
+			return nil, fmt.Errorf("parse port file: %w", err)
+		}
+		addr := fmt.Sprintf("127.0.0.1:%d", port)
+		return net.DialTimeout("tcp", addr, timeout)
+	}
+
+	socketPath, err := daemon.SocketPath(session)
+	if err != nil {
+		return nil, err
+	}
+	return net.DialTimeout("unix", socketPath, timeout)
+}
+
+func startDaemon(ctx context.Context, cfg Config, session string) error {
+	exe := cfg.DaemonPath
+	if exe == "" {
+		var err error
+		exe, err = os.Executable()
+		if err != nil {
+			return fmt.Errorf("determine executable: %w", err)
+		}
+	}
+
+	cmd := exec.CommandContext(ctx, exe, "agent-daemon", "--session", session)
+	cmd.Dir = filepath.Dir(exe)
+	if cfg.Debug {
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start daemon: %w", err)
+	}
+
+	return waitForDaemon(session, cfg.Timeout)
+}
+
+func waitForDaemon(session string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if _, err := dial(session, 200*time.Millisecond); err == nil {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return ErrNoDaemon
+}
+
+func bytesTrimRight(line []byte) []byte {
+	for len(line) > 0 {
+		last := line[len(line)-1]
+		if last != '\n' && last != '\r' {
+			break
+		}
+		line = line[:len(line)-1]
+	}
+	return line
+}

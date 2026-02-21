@@ -1,0 +1,34 @@
+package client
+
+import (
+	"reflect"
+	"testing"
+)
+
+func TestParseSnapshotInteractive(t *testing.T) {
+	cmd, err := ParseCommand([]string{"snapshot", "-i"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "snapshot" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	expected := map[string]any{"interactive": true}
+	if !reflect.DeepEqual(cmd.Params, expected) {
+		t.Fatalf("unexpected params: %#v", cmd.Params)
+	}
+}
+
+func TestParseOpen(t *testing.T) {
+	cmd, err := ParseCommand([]string{"open", "https://example.com"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "open" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	expected := map[string]any{"url": "https://example.com"}
+	if !reflect.DeepEqual(cmd.Params, expected) {
+		t.Fatalf("unexpected params: %#v", cmd.Params)
+	}
+}
