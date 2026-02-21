@@ -14,3 +14,6 @@
 2026-01-29: Claimed roderik-nvj; added REPL help command and tests, go test ./cmd -run REPLRegistry passes.
 2026-01-29: Claimed roderik-aii and roderik-4ky; added REPL open command and richer help output with Short descriptions; go test ./cmd -run REPLRegistry passes.
 2026-01-29: Re-exposed CLI commands with optional URL params (html, quax, to_markdown) via Cobra.
+2026-02-21: Added agent daemon/client spec doc and created P3 bd tickets roderik-hxq, roderik-0gz, roderik-7s4, roderik-hfk with deps; TDD called out.
+2026-02-21: Updated agent daemon/client spec with autostart, socket paths, versioning, session rules, and ref invalidation notes; updated bd tickets accordingly.
+2026-02-21: Implemented internal/agent/protocol with NDJSON validation + tests; go test ./internal/agent/protocol passes.
