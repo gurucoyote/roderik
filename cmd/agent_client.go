@@ -13,10 +13,13 @@ import (
 )
 
 var (
-	agentClientSession    string
-	agentClientDaemonPath string
-	agentClientJSON       bool
-	agentClientDebug      bool
+	agentClientSession      string
+	agentClientDaemonPath   string
+	agentClientJSON         bool
+	agentClientDebug        bool
+	agentClientDesktop      bool
+	agentClientProfile      string
+	agentClientProfileTitle string
 )
 
 var agentClientCmd = &cobra.Command{
@@ -43,9 +46,12 @@ var agentClientCmd = &cobra.Command{
 		}
 
 		resp, err := client.Send(cmd.Context(), client.Config{
-			Session:    agentClientSession,
-			DaemonPath: agentClientDaemonPath,
-			Debug:      agentClientDebug,
+			Session:      agentClientSession,
+			DaemonPath:   agentClientDaemonPath,
+			Debug:        agentClientDebug,
+			Desktop:      agentClientDesktop,
+			Profile:      agentClientProfile,
+			ProfileTitle: agentClientProfileTitle,
 		}, req)
 		if err != nil {
 			return err
@@ -73,6 +79,9 @@ func init() {
 	agentClientCmd.Flags().StringVar(&agentClientDaemonPath, "daemon", "", "Path to daemon binary")
 	agentClientCmd.Flags().BoolVar(&agentClientJSON, "json", false, "Print raw JSON response")
 	agentClientCmd.Flags().BoolVar(&agentClientDebug, "debug", false, "Enable debug output")
+	agentClientCmd.Flags().BoolVar(&agentClientDesktop, "desktop", false, "Autostart daemon in Windows desktop mode")
+	agentClientCmd.Flags().StringVar(&agentClientProfile, "profile", "", "Windows Chrome profile directory to use")
+	agentClientCmd.Flags().StringVar(&agentClientProfileTitle, "profile-title", "", "Override the profile window title")
 	agentClientCmd.Flags().SetInterspersed(false)
 	RootCmd.AddCommand(agentClientCmd)
 }

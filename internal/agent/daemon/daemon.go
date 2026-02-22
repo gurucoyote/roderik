@@ -26,6 +26,7 @@ import (
 	"roderik/internal/agent/protocol"
 	"roderik/internal/agent/snapshot"
 	"roderik/internal/appdirs"
+	"roderik/internal/desktop"
 )
 
 const (
@@ -40,7 +41,10 @@ var (
 )
 
 type Config struct {
-	Session string
+	Session      string
+	Desktop      bool
+	Profile      string
+	ProfileTitle string
 }
 
 type Session struct {
@@ -53,6 +57,7 @@ type Session struct {
 type Server struct {
 	session *Session
 	cancel  context.CancelFunc
+	cfg     Config
 }
 
 func Run(ctx context.Context, cfg Config) error {
@@ -89,6 +94,7 @@ func runWithServer(ctx context.Context, cfg Config, server *Server) error {
 	defer cancel()
 	if server != nil {
 		server.cancel = cancel
+		server.cfg = cfg
 	}
 
 	stop := make(chan os.Signal, 1)
@@ -125,7 +131,7 @@ func runWithServer(ctx context.Context, cfg Config, server *Server) error {
 		}
 
 		go func() {
-			if err := handleConn(ctx, conn, sessionState, server); err != nil {
+			if err := handleConn(ctx, conn, sessionState, cfg, server); err != nil {
 				log.Printf("[AGENT] connection error: %v", err)
 			}
 		}()
@@ -218,7 +224,7 @@ func listenTCP(session, socketDir string) (net.Listener, func(), error) {
 	return ln, cleanup, nil
 }
 
-func handleConn(ctx context.Context, conn net.Conn, session *Session, server *Server) error {
+func handleConn(ctx context.Context, conn net.Conn, session *Session, cfg Config, server *Server) error {
 	defer conn.Close()
 
 	reader := bufio.NewReader(conn)
@@ -242,7 +248,7 @@ func handleConn(ctx context.Context, conn net.Conn, session *Session, server *Se
 			continue
 		}
 
-		resp := dispatch(line, session, server)
+		resp := dispatch(ctx, line, session, cfg, server)
 		if err := protocol.EncodeResponse(writer, resp); err != nil {
 			return err
 		}
@@ -274,7 +280,7 @@ func bytesTrimRight(line []byte) []byte {
 	return line
 }
 
-func dispatch(line []byte, session *Session, server *Server) protocol.Response {
+func dispatch(ctx context.Context, line []byte, session *Session, cfg Config, server *Server) protocol.Response {
 	req, err := protocol.DecodeRequest(line)
 	if err != nil {
 		return errorResponse(bestEffortID(line), err)
@@ -286,25 +292,25 @@ func dispatch(line []byte, session *Session, server *Server) protocol.Response {
 	case "close":
 		return handleClose(req, server)
 	case "snapshot":
-		return handleSnapshot(req, session)
+		return handleSnapshot(ctx, req, session, cfg)
 	case "open":
-		return handleOpen(req, session)
+		return handleOpen(ctx, req, session, cfg)
 	case "get":
-		return handleGet(req, session)
+		return handleGet(ctx, req, session, cfg)
 	case "content":
-		return handleContent(req, session)
+		return handleContent(ctx, req, session, cfg)
 	case "evaluate":
-		return handleEvaluate(req, session)
+		return handleEvaluate(ctx, req, session, cfg)
 	case "click":
-		return handleClick(req, session)
+		return handleClick(ctx, req, session, cfg)
 	case "fill":
-		return handleFill(req, session)
+		return handleFill(ctx, req, session, cfg)
 	case "type":
-		return handleType(req, session)
+		return handleType(ctx, req, session, cfg)
 	case "press":
-		return handlePress(req, session)
+		return handlePress(ctx, req, session, cfg)
 	case "wait":
-		return handleWait(req, session)
+		return handleWait(ctx, req, session, cfg)
 	default:
 		return errorResponse(req.ID, fmt.Errorf("unknown action %q", req.Action))
 	}
@@ -317,7 +323,7 @@ func handleClose(req protocol.Request, server *Server) protocol.Response {
 	return successResponse(req.ID, map[string]any{"closed": true})
 }
 
-func handleSnapshot(req protocol.Request, session *Session) protocol.Response {
+func handleSnapshot(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
 	params, err := snapshot.ParseOptions(req.Params)
 	if err != nil {
 		return errorResponse(req.ID, err)
@@ -325,7 +331,7 @@ func handleSnapshot(req protocol.Request, session *Session) protocol.Response {
 	if session == nil {
 		return errorResponse(req.ID, errors.New("snapshot: missing session"))
 	}
-	page, err := ensurePage(session)
+	page, err := ensurePage(ctx, session, cfg)
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
@@ -343,7 +349,7 @@ type openParams struct {
 	URL string `json:"url"`
 }
 
-func handleOpen(req protocol.Request, session *Session) protocol.Response {
+func handleOpen(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
 	var params openParams
 	if err := json.Unmarshal(req.Params, &params); err != nil {
 		return errorResponse(req.ID, fmt.Errorf("open params: %w", err))
@@ -351,7 +357,7 @@ func handleOpen(req protocol.Request, session *Session) protocol.Response {
 	if params.URL == "" {
 		return errorResponse(req.ID, errors.New("open: url required"))
 	}
-	page, err := ensurePage(session)
+	page, err := ensurePage(ctx, session, cfg)
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
@@ -408,7 +414,7 @@ type evaluateParams struct {
 	Script string `json:"script"`
 }
 
-func handleClick(req protocol.Request, session *Session) protocol.Response {
+func handleClick(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
 	params, err := parseTargetParams(req.Params)
 	if err != nil {
 		return errorResponse(req.ID, err)
@@ -424,7 +430,7 @@ func handleClick(req protocol.Request, session *Session) protocol.Response {
 	return successResponse(req.ID, map[string]any{"target": params.Target})
 }
 
-func handleFill(req protocol.Request, session *Session) protocol.Response {
+func handleFill(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
 	params, err := parseTargetTextParams(req.Params)
 	if err != nil {
 		return errorResponse(req.ID, err)
@@ -440,7 +446,7 @@ func handleFill(req protocol.Request, session *Session) protocol.Response {
 	return successResponse(req.ID, map[string]any{"target": params.Target})
 }
 
-func handleType(req protocol.Request, session *Session) protocol.Response {
+func handleType(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
 	params, err := parseTargetTextParams(req.Params)
 	if err != nil {
 		return errorResponse(req.ID, err)
@@ -456,7 +462,7 @@ func handleType(req protocol.Request, session *Session) protocol.Response {
 	return successResponse(req.ID, map[string]any{"target": params.Target})
 }
 
-func handlePress(req protocol.Request, session *Session) protocol.Response {
+func handlePress(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
 	var params pressParams
 	if err := json.Unmarshal(req.Params, &params); err != nil {
 		return errorResponse(req.ID, fmt.Errorf("press params: %w", err))
@@ -464,7 +470,7 @@ func handlePress(req protocol.Request, session *Session) protocol.Response {
 	if params.Key == "" {
 		return errorResponse(req.ID, errors.New("press: key required"))
 	}
-	page, err := ensurePage(session)
+	page, err := ensurePage(ctx, session, cfg)
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
@@ -479,7 +485,7 @@ func handlePress(req protocol.Request, session *Session) protocol.Response {
 	return successResponse(req.ID, map[string]any{"key": params.Key})
 }
 
-func handleGet(req protocol.Request, session *Session) protocol.Response {
+func handleGet(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
 	var params getParams
 	if err := json.Unmarshal(req.Params, &params); err != nil {
 		return errorResponse(req.ID, fmt.Errorf("get params: %w", err))
@@ -488,7 +494,7 @@ func handleGet(req protocol.Request, session *Session) protocol.Response {
 	if field == "" {
 		return errorResponse(req.ID, errors.New("get: field required"))
 	}
-	page, err := ensurePage(session)
+	page, err := ensurePage(ctx, session, cfg)
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
@@ -514,14 +520,14 @@ func handleGet(req protocol.Request, session *Session) protocol.Response {
 	return successResponse(req.ID, map[string]any{"field": field, "value": value})
 }
 
-func handleContent(req protocol.Request, session *Session) protocol.Response {
+func handleContent(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
 	var params contentParams
 	if len(req.Params) > 0 {
 		if err := json.Unmarshal(req.Params, &params); err != nil {
 			return errorResponse(req.ID, fmt.Errorf("content params: %w", err))
 		}
 	}
-	page, err := ensurePage(session)
+	page, err := ensurePage(ctx, session, cfg)
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
@@ -543,7 +549,7 @@ func handleContent(req protocol.Request, session *Session) protocol.Response {
 	return successResponse(req.ID, map[string]any{"html": html})
 }
 
-func handleEvaluate(req protocol.Request, session *Session) protocol.Response {
+func handleEvaluate(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
 	var params evaluateParams
 	if err := json.Unmarshal(req.Params, &params); err != nil {
 		return errorResponse(req.ID, fmt.Errorf("evaluate params: %w", err))
@@ -551,7 +557,7 @@ func handleEvaluate(req protocol.Request, session *Session) protocol.Response {
 	if strings.TrimSpace(params.Script) == "" {
 		return errorResponse(req.ID, errors.New("evaluate: script required"))
 	}
-	page, err := ensurePage(session)
+	page, err := ensurePage(ctx, session, cfg)
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
@@ -565,12 +571,12 @@ func handleEvaluate(req protocol.Request, session *Session) protocol.Response {
 	return successResponse(req.ID, map[string]any{"result": res.Value.Val()})
 }
 
-func handleWait(req protocol.Request, session *Session) protocol.Response {
+func handleWait(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
 	var params waitParams
 	if err := json.Unmarshal(req.Params, &params); err != nil {
 		return errorResponse(req.ID, fmt.Errorf("wait params: %w", err))
 	}
-	page, err := ensurePage(session)
+	page, err := ensurePage(ctx, session, cfg)
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
@@ -660,7 +666,7 @@ func clearRefs(session *Session) {
 	session.mu.Unlock()
 }
 
-func ensurePage(session *Session) (*rod.Page, error) {
+func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, error) {
 	if session == nil {
 		return nil, errors.New("missing session")
 	}
@@ -672,7 +678,7 @@ func ensurePage(session *Session) (*rod.Page, error) {
 	}
 	session.mu.Unlock()
 
-	browser, err := ensureBrowser(session)
+	browser, err := ensureBrowser(ctx, session, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -687,7 +693,7 @@ func ensurePage(session *Session) (*rod.Page, error) {
 	return page, nil
 }
 
-func ensureBrowser(session *Session) (*rod.Browser, error) {
+func ensureBrowser(ctx context.Context, session *Session, cfg Config) (*rod.Browser, error) {
 	session.mu.Lock()
 	if session.Browser != nil {
 		browser := session.Browser
@@ -695,6 +701,23 @@ func ensureBrowser(session *Session) (*rod.Browser, error) {
 		return browser, nil
 	}
 	session.mu.Unlock()
+
+	if cfg.Desktop {
+		result, err := desktop.AttachToWindowsChrome(ctx, desktop.AttachConfig{
+			ProfileDir:        cfg.Profile,
+			ProfileTitle:      pickProfileTitle(cfg.ProfileTitle, cfg.Profile),
+			ApplyProfileTitle: shouldApplyProfileTitle(cfg.ProfileTitle, cfg.Profile),
+			Logf:              func(string, ...interface{}) {},
+		})
+		if err != nil {
+			return nil, err
+		}
+		session.mu.Lock()
+		session.Browser = result.Browser
+		session.Page = result.Page
+		session.mu.Unlock()
+		return result.Browser, nil
+	}
 
 	userData, err := appdirs.UserDataDir()
 	if err != nil {
@@ -750,6 +773,18 @@ func isProfileLockError(err error) bool {
 	}
 	msg := err.Error()
 	return strings.Contains(msg, "ProcessSingleton") || strings.Contains(msg, "SingletonLock")
+}
+
+func pickProfileTitle(title, profile string) string {
+	title = strings.TrimSpace(title)
+	if title != "" {
+		return title
+	}
+	return strings.TrimSpace(profile)
+}
+
+func shouldApplyProfileTitle(title, profile string) bool {
+	return strings.TrimSpace(title) != "" || strings.TrimSpace(profile) != ""
 }
 
 func waitForURL(page *rod.Page, pattern string, timeout time.Duration) error {

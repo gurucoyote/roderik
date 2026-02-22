@@ -24,10 +24,13 @@ const defaultDialTimeout = 3 * time.Second
 var ErrNoDaemon = errors.New("daemon not running")
 
 type Config struct {
-	Session    string
-	DaemonPath string
-	Debug      bool
-	Timeout    time.Duration
+	Session      string
+	DaemonPath   string
+	Debug        bool
+	Timeout      time.Duration
+	Desktop      bool
+	Profile      string
+	ProfileTitle string
 }
 
 func Send(ctx context.Context, cfg Config, req protocol.Request) (protocol.Response, error) {
@@ -109,7 +112,7 @@ func startDaemon(ctx context.Context, cfg Config, session string) error {
 		}
 	}
 
-	cmd, err := buildDaemonCommand(exe, session, cfg.Debug)
+	cmd, err := buildDaemonCommand(exe, session, cfg.Debug, cfg)
 	if err != nil {
 		return err
 	}
@@ -124,11 +127,21 @@ func startDaemon(ctx context.Context, cfg Config, session string) error {
 	return waitForDaemon(session, cfg.Timeout)
 }
 
-func buildDaemonCommand(exe, session string, debug bool) (*exec.Cmd, error) {
+func buildDaemonCommand(exe, session string, debug bool, cfg Config) (*exec.Cmd, error) {
 	if exe == "" {
 		return nil, errors.New("daemon executable required")
 	}
-	cmd := exec.Command(exe, "agent-daemon", "--session", session)
+	args := []string{"agent-daemon", "--session", session}
+	if cfg.Desktop {
+		args = append(args, "--desktop")
+		if strings.TrimSpace(cfg.Profile) != "" {
+			args = append(args, "--profile", cfg.Profile)
+		}
+		if strings.TrimSpace(cfg.ProfileTitle) != "" {
+			args = append(args, "--profile-title", cfg.ProfileTitle)
+		}
+	}
+	cmd := exec.Command(exe, args...)
 	prepareDaemonCommand(cmd)
 	if debug {
 		cmd.Stdout = os.Stdout

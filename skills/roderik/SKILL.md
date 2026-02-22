@@ -9,6 +9,7 @@ allowed-tools: Bash(./roderik agent-client:*), Bash(./roderik agent-daemon:*)
 ## Core Workflow
 
 1. **Start daemon** (or let the client autostart it): `./roderik agent-daemon`
+   - Windows desktop attach: `./roderik agent-daemon --desktop --profile <dir> --profile-title "Friendly Title"`
 2. **Open URL**: `./roderik agent-client open <url>`
 3. **Snapshot for refs**: `./roderik agent-client snapshot -i`
 4. **Interact using refs or selectors**: `click`, `fill`, `type`, `press`
@@ -30,6 +31,10 @@ Example:
 # Navigation
 ./roderik agent-client open <url>
 ./roderik agent-client close
+
+# Desktop attach (Windows Chrome)
+- `./roderik agent-client --desktop --profile <dir> --profile-title "Friendly Title" open https://example.com`
+- `./roderik agent-daemon --desktop --profile <dir> --profile-title "Friendly Title"`
 
 # Snapshot + refs
 ./roderik agent-client snapshot -i

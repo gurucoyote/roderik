@@ -29,6 +29,8 @@ import (
 	"github.com/go-rod/stealth"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
+
+	"roderik/internal/desktop"
 )
 
 func GetUserInput(prompt string) string {
@@ -1400,156 +1402,31 @@ func connectToWindowsDesktopChrome(logf func(string, ...interface{})) (string, s
 		return desktopWSURL, desktopHostUsed, nil
 	}
 
-	isWSL := false
-	if runtime.GOOS != "windows" {
-		if data, err := os.ReadFile("/proc/version"); err == nil {
-			if bytes.Contains(data, []byte("Microsoft")) {
-				isWSL = true
-			}
-		}
-	}
-
-	hosts := []string{"127.0.0.1", "localhost"}
-	if isWSL {
-		resolv, err := os.ReadFile("/etc/resolv.conf")
-		if err != nil {
-			return "", "", fmt.Errorf("cannot read resolv.conf: %w", err)
-		}
-		var hostIP string
-		for _, line := range strings.Split(string(resolv), "\n") {
-			if strings.HasPrefix(line, "nameserver") {
-				parts := strings.Fields(line)
-				if len(parts) >= 2 {
-					hostIP = parts[1]
-				}
-				break
-			}
-		}
-		if hostIP == "" {
-			return "", "", fmt.Errorf("could not determine host IP from /etc/resolv.conf")
-		}
-		logf("using host IP = %s\n", hostIP)
-		hosts = append([]string{hostIP}, hosts...)
-	}
-
-	winChrome, err := findChromeOnWindows()
+	result, err := desktop.AttachToWindowsChrome(context.Background(), desktop.AttachConfig{
+		ProfileDir:        resolvedDesktopProfileDir,
+		ProfileTitle:      resolvedDesktopProfileTitle,
+		ApplyProfileTitle: applyDesktopProfileTitle,
+		Logf:              logf,
+	})
 	if err != nil {
 		return "", "", err
 	}
 
-	userDataRoot, err := resolveWindowsUserDataRoot(logf)
-	if err != nil {
-		return "", "", err
-	}
-	profileDirName := resolvedDesktopProfileDir
-	if profileDirName == "" {
-		profileDirName = defaultDesktopProfileDir
-	}
-	userDataDir := userDataRoot + `\` + profileDirName
-	logf("using Windows user-data-dir = %s\n", userDataDir)
-
-	if applyDesktopProfileTitle && resolvedDesktopProfileTitle != "" {
-		if err := ensureDesktopProfileTitle(logf, userDataRoot, profileDirName, resolvedDesktopProfileTitle); err != nil {
-			logf("warning: unable to set profile title: %v\n", err)
-		}
-	}
-
-	args0 := []string{
-		"/C", "start", "",
-		winChrome,
-		"--remote-debugging-port=9222",
-		"--remote-debugging-address=0.0.0.0",
-		"--user-data-dir=" + userDataDir,
-		"--no-first-run",
-		"--no-default-browser-check",
-	}
-	logf("spawning cmd.exe %v\n", args0)
-	cmd0 := exec.Command("cmd.exe", args0...)
-	if err := cmd0.Start(); err != nil {
-		return "", "", fmt.Errorf("failed to start Windows Chrome: %w", err)
-	}
-
-	var (
-		wsURL    string
-		hostUsed string
-	)
-	const (
-		maxAttempts = 20
-		pause       = 300 * time.Millisecond
-	)
-	for _, h := range hosts {
-		for i := 0; i < maxAttempts; i++ {
-			time.Sleep(pause)
-			u := fmt.Sprintf("http://%s:9222/json/version", h)
-			logf("  polling %s (try %d/%d)\n", u, i+1, maxAttempts)
-			resp, err := http.Get(u)
-			if err != nil {
-				logf("    GET error: %v\n", err)
-				continue
-			}
-			if resp.StatusCode != http.StatusOK {
-				logf("    HTTP status: %d\n", resp.StatusCode)
-				resp.Body.Close()
-				continue
-			}
-			body, _ := ioutil.ReadAll(resp.Body)
-			resp.Body.Close()
-			var info map[string]interface{}
-			if err := json.Unmarshal(body, &info); err != nil {
-				logf("    JSON error: %v\n", err)
-				continue
-			}
-			if s, ok := info["webSocketDebuggerUrl"].(string); ok {
-				wsURL = s
-				hostUsed = h
-				break
-			}
-		}
-		if wsURL != "" {
-			break
-		}
-		logf("no debugger URL on host %s, trying next\n", h)
-	}
-	if wsURL == "" {
-		return "", "", fmt.Errorf("could not get WebSocket URL – is Chrome running with --remote-debugging?")
-	}
-	logf("raw wsURL = %s\n", wsURL)
-
-	if strings.Contains(wsURL, "0.0.0.0") && hostUsed != "" {
-		wsURL = strings.Replace(wsURL, "0.0.0.0", hostUsed, 1)
-		logf("rewrote wsURL to %s\n", wsURL)
-	}
-
-	logf("connecting to WebSocket URL: %s\n", wsURL)
-	browser := rod.New().ControlURL(wsURL)
-	if err := browser.Connect(); err != nil {
-		return "", "", fmt.Errorf("failed to connect to Chrome DevTools at %s: %w", wsURL, err)
-	}
-	Browser = browser.Timeout(30 * time.Second)
-	pages, err := Browser.Pages()
-	if err != nil {
-		return "", "", fmt.Errorf("failed to list Chrome pages: %w", err)
-	}
-	if len(pages) == 0 {
-		newPage, err := Browser.Page(proto.TargetCreateTarget{URL: ""})
-		if err != nil {
-			return "", "", fmt.Errorf("failed to open new Chrome page: %w", err)
-		}
-		Page = newPage.Context(context.Background())
-	} else {
-		Page = pages[0].Context(context.Background())
+	Browser = result.Browser
+	Page = result.Page
+	if Page != nil {
 		if _, err := Page.Activate(); err != nil && Verbose {
 			fmt.Fprintf(os.Stderr, "warning: failed to activate first page: %v\n", err)
 		}
-	}
-	if body, err := Page.Timeout(5 * time.Second).Element("body"); err == nil {
-		CurrentElement = body
+		if body, err := Page.Timeout(5 * time.Second).Element("body"); err == nil {
+			CurrentElement = body
+		}
 	}
 	Desktop = true
-	desktopWSURL = wsURL
-	desktopHostUsed = hostUsed
+	desktopWSURL = result.WSURL
+	desktopHostUsed = result.HostUsed
 
-	return wsURL, hostUsed, nil
+	return result.WSURL, result.HostUsed, nil
 }
 
 func init() {
