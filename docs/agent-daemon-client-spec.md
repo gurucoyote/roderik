@@ -27,6 +27,9 @@ roderik agent-daemon [flags]
 - Starts and owns local browser sessions.
 - Listens on a local socket/port.
 - Manages ref caches and session state.
+- `--desktop` attaches to a Windows desktop Chrome instance instead of launching headless.
+- `--profile` selects the Windows Chrome profile directory (defaults to `WSL2`).
+- `--profile-title` overrides the friendly profile title (best effort).
 
 ### Client
 ```
@@ -36,6 +39,7 @@ roderik agent-client <command> [args...]
 - `--json` prints raw response data.
 - `--session` selects the session name.
 - Auto-starts the daemon if it is not already running, launching it detached so it survives the client exit.
+- `--desktop`, `--profile`, and `--profile-title` are forwarded when auto-starting the daemon.
 
 ## Transport & Protocol
 
