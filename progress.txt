@@ -44,3 +44,4 @@
 2026-02-21: Added agent content/evaluate (get_html/run_js aliases) commands and closed roderik-rne.
 
 - roderik-due: tracked credential spec in ticket and committed docs updates.
+2026-02-22: Added desktop attach support for agent-daemon/client via internal desktop helper; closed roderik-aao.
