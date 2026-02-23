@@ -47,3 +47,4 @@
 2026-02-22: Added desktop attach support for agent-daemon/client via internal desktop helper; closed roderik-aao.
 2026-02-23: Improved agent-client autostart wait/backoff and clearer startup errors (roderik-83j).
 2026-02-23: Added refs_valid/refs_generation metadata and client warnings for stale refs (roderik-8gw).
+2026-02-23: Added ping-based version mismatch warnings for agent-client (roderik-7xc).
