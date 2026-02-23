@@ -16,7 +16,7 @@ These measures are unnecessary when running the native `roderik.exe` on Windows,
 The current `--desktop` flag grew from the following plan and is useful background if you need to modify the WSL2→Windows attach flow:
 
 - Detect WSL2 before attempting to launch Windows Chrome. We originally sniffed `/proc/version` for the `Microsoft` string and only engaged the desktop path when both WSL2 and `--desktop` were present.
-- Launch Chrome via `cmd.exe /C start "" "<chrome-path>" …` with `--remote-debugging-port=9222`, `--remote-debugging-address=0.0.0.0`, and a dedicated `%USERPROFILE%\AppData\Local\Google\Chrome\User Data\WSL2` profile.
+- Launch Chrome via `cmd.exe /C start "" "<chrome-path>" …` with `--remote-debugging-port=9222`, `--remote-debugging-address=0.0.0.0`, and a dedicated `%USERPROFILE%\AppData\Local\Google\Chrome\User Data\Roderik` profile.
 - Wait for the DevTools endpoint to become available (typically by polling `http://<windows-host>:9222/json/version`) before passing the returned WebSocket URL to Rod.
 - Skip the headless launcher entirely when a desktop attachment succeeds so the visible Chrome window becomes the controlled session.
 - Fall back to the headless profile when either WSL detection fails or DevTools never comes up.

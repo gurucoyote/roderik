@@ -4,7 +4,7 @@ This document captures the planned improvements for handling Chrome/Chromium pro
 
 ## Goals
 
-- Allow users to choose which browser profile Roderik should use, instead of hard-coding `WSL2`.
+- Allow users to choose which browser profile Roderik should use, instead of hard-coding `Roderik`.
 - Provide an interactive picker that lists available profiles and lets users create new ones.
 - Support scripted usage via a `--profile` flag while still offering interactive selection.
 - Automatically rename the Windows profile so Chrome windows show a recognizable title.
@@ -85,7 +85,7 @@ This document captures the planned improvements for handling Chrome/Chromium pro
 
 ### MCP Mode
 
-- The MCP server (`roderik --desktop mcp ...`) never invokes the interactive profile selector. Provide the profile via `--profile` when attaching to Windows Chrome, otherwise the default `WSL2` directory is used silently.
+- The MCP server (`roderik --desktop mcp ...`) never invokes the interactive profile selector. Provide the profile via `--profile` when attaching to Windows Chrome, otherwise the default `Roderik` directory is used silently.
 
 ## Known Issues (October 2025)
 

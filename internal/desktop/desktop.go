@@ -19,7 +19,7 @@ import (
 	"github.com/go-rod/rod/lib/proto"
 )
 
-const DefaultProfileDir = "WSL2"
+const DefaultProfileDir = "Roderik"
 
 type AttachConfig struct {
 	ProfileDir        string
@@ -109,13 +109,19 @@ func AttachToWindowsChrome(ctx context.Context, cfg AttachConfig) (AttachResult,
 			return AttachResult{}, fmt.Errorf("failed to open new Chrome page: %w", err)
 		}
 		page = newPage.Context(context.Background())
+		if err := (proto.PageBringToFront{}).Call(page); err != nil {
+			logf("warning: failed to bring page to front: %v\n", err)
+		}
 	} else {
 		page = pages[0].Context(context.Background())
 		if _, err := page.Activate(); err != nil {
 			return AttachResult{}, fmt.Errorf("failed to activate Chrome page: %w", err)
 		}
-		if title, err := page.Timeout(2 * time.Second).Title(); err == nil && title != "" {
-			logf("active page title: %s\n", title)
+		if err := (proto.PageBringToFront{}).Call(page); err != nil {
+			logf("warning: failed to bring page to front: %v\n", err)
+		}
+		if info, err := page.Timeout(2 * time.Second).Info(); err == nil && info != nil && info.Title != "" {
+			logf("active page title: %s\n", info.Title)
 		}
 	}
 

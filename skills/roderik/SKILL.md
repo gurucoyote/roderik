@@ -9,7 +9,7 @@ allowed-tools: Bash(./roderik agent-client:*), Bash(./roderik agent-daemon:*)
 ## Core Workflow
 
 1. **Start daemon** (or let the client autostart it): `./roderik agent-daemon`
-   - Windows desktop attach: `./roderik agent-daemon --desktop --profile <dir> --profile-title "Friendly Title"`
+   - Windows desktop attach: `./roderik agent-daemon --desktop --profile <dir> --profile-title "Friendly Title"` (defaults to `Roderik` when omitted)
 2. **Open URL**: `./roderik agent-client open <url>`
 3. **Snapshot for refs**: `./roderik agent-client snapshot -i`
    - If you see `[agent] refs are invalid`, re-run `snapshot` before using `@e*` refs.

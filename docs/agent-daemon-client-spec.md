@@ -28,7 +28,7 @@ roderik agent-daemon [flags]
 - Listens on a local socket/port.
 - Manages ref caches and session state.
 - `--desktop` attaches to a Windows desktop Chrome instance instead of launching headless.
-- `--profile` selects the Windows Chrome profile directory (defaults to `WSL2`).
+- `--profile` selects the Windows Chrome profile directory (defaults to `Roderik`).
 - `--profile-title` overrides the friendly profile title (best effort).
 
 ### Client
