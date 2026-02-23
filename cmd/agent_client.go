@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"roderik/internal/agent/client"
 	"roderik/internal/agent/daemon"
 	"roderik/internal/agent/protocol"
+	"roderik/internal/buildinfo"
 )
 
 var (
@@ -46,25 +48,33 @@ var agentClientCmd = &cobra.Command{
 			req.Params = payload
 		}
 
-		resp, err := client.Send(cmd.Context(), client.Config{
+		cfg := client.Config{
 			Session:      agentClientSession,
 			DaemonPath:   agentClientDaemonPath,
 			Debug:        agentClientDebug,
 			Desktop:      agentClientDesktop,
 			Profile:      agentClientProfile,
 			ProfileTitle: agentClientProfileTitle,
-		}, req)
+		}
+		warning := checkVersion(cmd.Context(), cfg)
+		resp, err := client.Send(cmd.Context(), cfg, req)
 		if err != nil {
 			return err
 		}
 
 		out := cmd.OutOrStdout()
 		if agentClientJSON {
+			if warning != nil {
+				return encodeJSONWithWarning(out, resp, warning)
+			}
 			return protocol.EncodeResponse(out, resp)
 		}
 
 		if resp.Success == nil || !*resp.Success {
 			return fmt.Errorf("%s", resp.Error)
+		}
+		if warning != nil {
+			fmt.Fprintf(cmd.ErrOrStderr(), "[agent] %s\n", warning.Message)
 		}
 		warnIfRefsInvalid(cmd.ErrOrStderr(), resp)
 		if len(resp.Data) > 0 {
@@ -93,6 +103,84 @@ func warnIfRefsInvalid(dst io.Writer, resp protocol.Response) {
 		return
 	}
 	fmt.Fprintln(dst, "[agent] refs are invalid; run `snapshot` to refresh refs")
+}
+
+type versionWarning struct {
+	Message        string `json:"message"`
+	ClientVersion  string `json:"client_version"`
+	DaemonVersion  string `json:"daemon_version"`
+	ClientProtocol int    `json:"client_protocol"`
+	DaemonProtocol int    `json:"daemon_protocol"`
+}
+
+func checkVersion(ctx context.Context, cfg client.Config) *versionWarning {
+	req := protocol.Request{
+		Version: protocol.Version,
+		ID:      fmt.Sprintf("v%d", time.Now().UnixNano()),
+		Action:  "ping",
+	}
+	resp, err := client.Send(ctx, cfg, req)
+	if err != nil || resp.Success == nil || !*resp.Success || len(resp.Data) == 0 {
+		return nil
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(resp.Data, &payload); err != nil {
+		return nil
+	}
+	daemonProtocol := intFromAny(payload["protocol_version"])
+	daemonVersion := stringFromAny(payload["build_version"])
+	clientVersion := buildinfo.Version()
+
+	if daemonProtocol == 0 && daemonVersion == "" {
+		return nil
+	}
+	if daemonProtocol == protocol.Version && daemonVersion == clientVersion {
+		return nil
+	}
+	message := fmt.Sprintf("daemon version mismatch (daemon=%s protocol=%d, client=%s protocol=%d)",
+		daemonVersion, daemonProtocol, clientVersion, protocol.Version)
+	return &versionWarning{
+		Message:        message,
+		ClientVersion:  clientVersion,
+		DaemonVersion:  daemonVersion,
+		ClientProtocol: protocol.Version,
+		DaemonProtocol: daemonProtocol,
+	}
+}
+
+func encodeJSONWithWarning(out io.Writer, resp protocol.Response, warning *versionWarning) error {
+	payload := map[string]any{
+		"response": resp,
+	}
+	if warning != nil {
+		payload["warning"] = warning
+	}
+	enc := json.NewEncoder(out)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(payload)
+}
+
+func intFromAny(v any) int {
+	switch typed := v.(type) {
+	case float64:
+		return int(typed)
+	case int:
+		return typed
+	case json.Number:
+		i, _ := typed.Int64()
+		return int(i)
+	default:
+		return 0
+	}
+}
+
+func stringFromAny(v any) string {
+	switch typed := v.(type) {
+	case string:
+		return typed
+	default:
+		return ""
+	}
 }
 
 func init() {

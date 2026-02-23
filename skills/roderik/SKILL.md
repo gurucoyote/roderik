@@ -69,6 +69,7 @@ Example:
 
 # Health check
 ./roderik agent-client ping
+  - If daemon/client versions differ, the client warns on stderr (or includes a `warning` object in `--json` output).
 ```
 
 ## Practical Tips (Reduce Snapshot Noise)

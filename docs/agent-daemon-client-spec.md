@@ -65,6 +65,9 @@ roderik agent-client <command> [args...]
 Responses include ref freshness metadata:
 - `refs_valid` (bool): whether refs are currently valid.
 - `refs_generation` (int): increments on each snapshot.
+`ping` responses also include:
+- `protocol_version` (int)
+- `build_version` (string)
 
 ### Error
 ```
@@ -143,6 +146,7 @@ Future work.
 - Parse CLI args to protocol requests.
 - Handle `--json` output.
 - Surface human-readable errors by default.
+- Warn if daemon/client versions differ (protocol or build).
 
 ## Package Structure
 

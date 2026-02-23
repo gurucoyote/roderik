@@ -26,6 +26,7 @@ import (
 	"roderik/internal/agent/protocol"
 	"roderik/internal/agent/snapshot"
 	"roderik/internal/appdirs"
+	"roderik/internal/buildinfo"
 	"roderik/internal/desktop"
 )
 
@@ -294,7 +295,11 @@ func dispatch(ctx context.Context, line []byte, session *Session, cfg Config, se
 
 	switch req.Action {
 	case "ping":
-		return successResponseWithRefs(req.ID, session, map[string]any{"message": "pong"})
+		return successResponseWithRefs(req.ID, session, map[string]any{
+			"message":          "pong",
+			"protocol_version": protocol.Version,
+			"build_version":    buildinfo.Version(),
+		})
 	case "close":
 		return handleClose(req, session, server)
 	case "snapshot":

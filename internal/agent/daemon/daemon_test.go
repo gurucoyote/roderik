@@ -82,7 +82,7 @@ func TestReadLineFramesRequests(t *testing.T) {
 func TestHandleClose(t *testing.T) {
 	req := protocol.Request{Version: protocol.Version, ID: "r1", Action: "close"}
 	server := &Server{}
-	resp := handleClose(req, server)
+	resp := handleClose(req, NewSession(), server)
 	if resp.Success == nil || !*resp.Success {
 		t.Fatalf("expected success response")
 	}
