@@ -19,9 +19,15 @@ import (
 	"roderik/internal/agent/protocol"
 )
 
-const defaultDialTimeout = 3 * time.Second
+const (
+	defaultDialTimeout    = 3 * time.Second
+	defaultAutostartWait  = 6 * time.Second
+	defaultBackoffInitial = 100 * time.Millisecond
+	defaultBackoffMax     = 500 * time.Millisecond
+)
 
 var ErrNoDaemon = errors.New("daemon not running")
+var ErrDaemonStarting = errors.New("daemon starting")
 
 type Config struct {
 	Session      string
@@ -48,6 +54,12 @@ func Send(ctx context.Context, cfg Config, req protocol.Request) (protocol.Respo
 			log.Printf("[AGENT] dial failed: %v", err)
 		}
 		if err := startDaemon(ctx, cfg, session); err != nil {
+			return protocol.Response{}, err
+		}
+		if err := waitForDaemon(session, cfg.Timeout); err != nil {
+			if errors.Is(err, ErrDaemonStarting) {
+				return protocol.Response{}, fmt.Errorf("daemon is starting; try again in a moment")
+			}
 			return protocol.Response{}, err
 		}
 		conn, err = dial(session, cfg.Timeout)
@@ -124,7 +136,7 @@ func startDaemon(ctx context.Context, cfg Config, session string) error {
 		_ = cmd.Process.Release()
 	}
 
-	return waitForDaemon(session, cfg.Timeout)
+	return nil
 }
 
 func buildDaemonCommand(exe, session string, debug bool, cfg Config) (*exec.Cmd, error) {
@@ -151,14 +163,22 @@ func buildDaemonCommand(exe, session string, debug bool, cfg Config) (*exec.Cmd,
 }
 
 func waitForDaemon(session string, timeout time.Duration) error {
+	if timeout <= 0 {
+		timeout = defaultAutostartWait
+	}
 	deadline := time.Now().Add(timeout)
+	backoff := defaultBackoffInitial
 	for time.Now().Before(deadline) {
 		if _, err := dial(session, 200*time.Millisecond); err == nil {
 			return nil
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(backoff)
+		backoff = backoff * 2
+		if backoff > defaultBackoffMax {
+			backoff = defaultBackoffMax
+		}
 	}
-	return ErrNoDaemon
+	return ErrDaemonStarting
 }
 
 func bytesTrimRight(line []byte) []byte {
