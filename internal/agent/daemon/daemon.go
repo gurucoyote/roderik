@@ -727,7 +727,9 @@ func ensureBrowser(ctx context.Context, session *Session, cfg Config) (*rod.Brow
 			ProfileDir:        cfg.Profile,
 			ProfileTitle:      pickProfileTitle(cfg.ProfileTitle, cfg.Profile),
 			ApplyProfileTitle: shouldApplyProfileTitle(cfg.ProfileTitle, cfg.Profile),
-			Logf:              func(string, ...interface{}) {},
+			Logf: func(format string, args ...interface{}) {
+				log.Printf("[AGENT] "+format, args...)
+			},
 		})
 		if err != nil {
 			return nil, err

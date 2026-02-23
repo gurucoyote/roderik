@@ -100,6 +100,7 @@ func AttachToWindowsChrome(ctx context.Context, cfg AttachConfig) (AttachResult,
 	if err != nil {
 		return AttachResult{}, fmt.Errorf("failed to list Chrome pages: %w", err)
 	}
+	logf("attached to Chrome DevTools: host=%s ws=%s pages=%d\n", hostUsed, wsURL, len(pages))
 
 	var page *rod.Page
 	if len(pages) == 0 {
@@ -112,6 +113,9 @@ func AttachToWindowsChrome(ctx context.Context, cfg AttachConfig) (AttachResult,
 		page = pages[0].Context(context.Background())
 		if _, err := page.Activate(); err != nil {
 			return AttachResult{}, fmt.Errorf("failed to activate Chrome page: %w", err)
+		}
+		if title, err := page.Timeout(2 * time.Second).Title(); err == nil && title != "" {
+			logf("active page title: %s\n", title)
 		}
 	}
 
