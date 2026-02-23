@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -65,6 +66,7 @@ var agentClientCmd = &cobra.Command{
 		if resp.Success == nil || !*resp.Success {
 			return fmt.Errorf("%s", resp.Error)
 		}
+		warnIfRefsInvalid(cmd.ErrOrStderr(), resp)
 		if len(resp.Data) > 0 {
 			_, _ = fmt.Fprintln(out, string(resp.Data))
 			return nil
@@ -72,6 +74,25 @@ var agentClientCmd = &cobra.Command{
 		_, _ = fmt.Fprintln(out, "ok")
 		return nil
 	},
+}
+
+func warnIfRefsInvalid(dst io.Writer, resp protocol.Response) {
+	if resp.Success == nil || !*resp.Success || len(resp.Data) == 0 || dst == nil {
+		return
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(resp.Data, &payload); err != nil {
+		return
+	}
+	raw, ok := payload["refs_valid"]
+	if !ok {
+		return
+	}
+	refsValid, ok := raw.(bool)
+	if !ok || refsValid {
+		return
+	}
+	fmt.Fprintln(dst, "[agent] refs are invalid; run `snapshot` to refresh refs")
 }
 
 func init() {

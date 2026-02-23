@@ -48,10 +48,12 @@ type Config struct {
 }
 
 type Session struct {
-	mu      sync.Mutex
-	Browser *rod.Browser
-	Page    *rod.Page
-	Refs    map[string]snapshot.Ref
+	mu             sync.Mutex
+	Browser        *rod.Browser
+	Page           *rod.Page
+	Refs           map[string]snapshot.Ref
+	RefsValid      bool
+	RefsGeneration int
 }
 
 type Server struct {
@@ -139,7 +141,11 @@ func runWithServer(ctx context.Context, cfg Config, server *Server) error {
 }
 
 func NewSession() *Session {
-	return &Session{Refs: make(map[string]snapshot.Ref)}
+	return &Session{
+		Refs:           make(map[string]snapshot.Ref),
+		RefsValid:      false,
+		RefsGeneration: 0,
+	}
 }
 
 func DefaultSession() string {
@@ -288,9 +294,9 @@ func dispatch(ctx context.Context, line []byte, session *Session, cfg Config, se
 
 	switch req.Action {
 	case "ping":
-		return successResponse(req.ID, map[string]string{"message": "pong"})
+		return successResponseWithRefs(req.ID, session, map[string]any{"message": "pong"})
 	case "close":
-		return handleClose(req, server)
+		return handleClose(req, session, server)
 	case "snapshot":
 		return handleSnapshot(ctx, req, session, cfg)
 	case "open":
@@ -316,11 +322,11 @@ func dispatch(ctx context.Context, line []byte, session *Session, cfg Config, se
 	}
 }
 
-func handleClose(req protocol.Request, server *Server) protocol.Response {
+func handleClose(req protocol.Request, session *Session, server *Server) protocol.Response {
 	if server != nil && server.cancel != nil {
 		server.cancel()
 	}
-	return successResponse(req.ID, map[string]any{"closed": true})
+	return successResponseWithRefs(req.ID, session, map[string]any{"closed": true})
 }
 
 func handleSnapshot(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
@@ -341,8 +347,15 @@ func handleSnapshot(ctx context.Context, req protocol.Request, session *Session,
 	}
 	session.mu.Lock()
 	session.Refs = result.Refs
+	session.RefsValid = true
+	session.RefsGeneration++
+	gen := session.RefsGeneration
 	session.mu.Unlock()
-	return successResponse(req.ID, map[string]any{"text": result.Text, "refs": result.Refs})
+	return successResponseWithRefs(req.ID, session, map[string]any{
+		"text":            result.Text,
+		"refs":            result.Refs,
+		"refs_generation": gen,
+	})
 }
 
 type openParams struct {
@@ -375,8 +388,9 @@ func handleOpen(ctx context.Context, req protocol.Request, session *Session, cfg
 	}
 	session.mu.Lock()
 	session.Refs = make(map[string]snapshot.Ref)
+	session.RefsValid = false
 	session.mu.Unlock()
-	return successResponse(req.ID, map[string]any{"url": params.URL})
+	return successResponseWithRefs(req.ID, session, map[string]any{"url": params.URL})
 }
 
 type targetParams struct {
@@ -427,7 +441,7 @@ func handleClick(ctx context.Context, req protocol.Request, session *Session, cf
 		return errorResponse(req.ID, fmt.Errorf("click: %w", err))
 	}
 	clearRefs(session)
-	return successResponse(req.ID, map[string]any{"target": params.Target})
+	return successResponseWithRefs(req.ID, session, map[string]any{"target": params.Target})
 }
 
 func handleFill(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
@@ -443,7 +457,7 @@ func handleFill(ctx context.Context, req protocol.Request, session *Session, cfg
 		return errorResponse(req.ID, fmt.Errorf("fill: %w", err))
 	}
 	clearRefs(session)
-	return successResponse(req.ID, map[string]any{"target": params.Target})
+	return successResponseWithRefs(req.ID, session, map[string]any{"target": params.Target})
 }
 
 func handleType(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
@@ -459,7 +473,7 @@ func handleType(ctx context.Context, req protocol.Request, session *Session, cfg
 		return errorResponse(req.ID, fmt.Errorf("type: %w", err))
 	}
 	clearRefs(session)
-	return successResponse(req.ID, map[string]any{"target": params.Target})
+	return successResponseWithRefs(req.ID, session, map[string]any{"target": params.Target})
 }
 
 func handlePress(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
@@ -482,7 +496,7 @@ func handlePress(ctx context.Context, req protocol.Request, session *Session, cf
 		return errorResponse(req.ID, fmt.Errorf("press: %w", err))
 	}
 	clearRefs(session)
-	return successResponse(req.ID, map[string]any{"key": params.Key})
+	return successResponseWithRefs(req.ID, session, map[string]any{"key": params.Key})
 }
 
 func handleGet(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
@@ -517,7 +531,7 @@ func handleGet(ctx context.Context, req protocol.Request, session *Session, cfg 
 	default:
 		return errorResponse(req.ID, fmt.Errorf("get: unsupported field %q", field))
 	}
-	return successResponse(req.ID, map[string]any{"field": field, "value": value})
+	return successResponseWithRefs(req.ID, session, map[string]any{"field": field, "value": value})
 }
 
 func handleContent(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
@@ -536,7 +550,7 @@ func handleContent(ctx context.Context, req protocol.Request, session *Session, 
 		if err != nil {
 			return errorResponse(req.ID, fmt.Errorf("content: %w", err))
 		}
-		return successResponse(req.ID, map[string]any{"html": html})
+		return successResponseWithRefs(req.ID, session, map[string]any{"html": html})
 	}
 	el, err := resolveTarget(session, params.Selector)
 	if err != nil {
@@ -546,7 +560,7 @@ func handleContent(ctx context.Context, req protocol.Request, session *Session, 
 	if err != nil {
 		return errorResponse(req.ID, fmt.Errorf("content: %w", err))
 	}
-	return successResponse(req.ID, map[string]any{"html": html})
+	return successResponseWithRefs(req.ID, session, map[string]any{"html": html})
 }
 
 func handleEvaluate(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
@@ -566,9 +580,9 @@ func handleEvaluate(ctx context.Context, req protocol.Request, session *Session,
 		return errorResponse(req.ID, fmt.Errorf("evaluate: %w", err))
 	}
 	if res == nil {
-		return successResponse(req.ID, map[string]any{"result": nil})
+		return successResponseWithRefs(req.ID, session, map[string]any{"result": nil})
 	}
-	return successResponse(req.ID, map[string]any{"result": res.Value.Val()})
+	return successResponseWithRefs(req.ID, session, map[string]any{"result": res.Value.Val()})
 }
 
 func handleWait(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
@@ -582,37 +596,37 @@ func handleWait(ctx context.Context, req protocol.Request, session *Session, cfg
 	}
 	if params.MS > 0 {
 		time.Sleep(time.Duration(params.MS) * time.Millisecond)
-		return successResponse(req.ID, map[string]any{"waited_ms": params.MS})
+		return successResponseWithRefs(req.ID, session, map[string]any{"waited_ms": params.MS})
 	}
 	if params.Selector != "" {
 		if _, err := page.Timeout(10 * time.Second).Element(params.Selector); err != nil {
 			return errorResponse(req.ID, fmt.Errorf("wait selector: %w", err))
 		}
-		return successResponse(req.ID, map[string]any{"selector": params.Selector})
+		return successResponseWithRefs(req.ID, session, map[string]any{"selector": params.Selector})
 	}
 	if params.URL != "" {
 		if err := waitForURL(page, params.URL, 10*time.Second); err != nil {
 			return errorResponse(req.ID, err)
 		}
-		return successResponse(req.ID, map[string]any{"url": params.URL})
+		return successResponseWithRefs(req.ID, session, map[string]any{"url": params.URL})
 	}
 	if params.Text != "" {
 		if err := waitForText(page, params.Text, 10*time.Second); err != nil {
 			return errorResponse(req.ID, err)
 		}
-		return successResponse(req.ID, map[string]any{"text": params.Text})
+		return successResponseWithRefs(req.ID, session, map[string]any{"text": params.Text})
 	}
 	if params.Load != "" {
 		if err := waitForLoad(page, params.Load); err != nil {
 			return errorResponse(req.ID, err)
 		}
-		return successResponse(req.ID, map[string]any{"load": params.Load})
+		return successResponseWithRefs(req.ID, session, map[string]any{"load": params.Load})
 	}
 	if params.Fn != "" {
 		if err := waitForFn(page, params.Fn, 10*time.Second); err != nil {
 			return errorResponse(req.ID, err)
 		}
-		return successResponse(req.ID, map[string]any{"fn": params.Fn})
+		return successResponseWithRefs(req.ID, session, map[string]any{"fn": params.Fn})
 	}
 	return errorResponse(req.ID, errors.New("wait: no condition provided"))
 }
@@ -663,6 +677,7 @@ func clearRefs(session *Session) {
 	}
 	session.mu.Lock()
 	session.Refs = make(map[string]snapshot.Ref)
+	session.RefsValid = false
 	session.mu.Unlock()
 }
 
@@ -925,6 +940,62 @@ func successResponse(id string, data any) protocol.Response {
 		ID:      id,
 		Success: &ok,
 		Data:    payload,
+	}
+}
+
+func successResponseWithRefs(id string, session *Session, data any) protocol.Response {
+	payload, err := json.Marshal(injectRefMeta(session, data))
+	if err != nil {
+		return errorResponse(id, err)
+	}
+	ok := true
+	return protocol.Response{
+		Version: protocol.Version,
+		ID:      id,
+		Success: &ok,
+		Data:    payload,
+	}
+}
+
+func injectRefMeta(session *Session, data any) any {
+	if session == nil {
+		return data
+	}
+	session.mu.Lock()
+	refsValid := session.RefsValid
+	refsGeneration := session.RefsGeneration
+	session.mu.Unlock()
+
+	meta := map[string]any{
+		"refs_valid":      refsValid,
+		"refs_generation": refsGeneration,
+	}
+
+	switch typed := data.(type) {
+	case map[string]any:
+		if _, ok := typed["refs_valid"]; !ok {
+			typed["refs_valid"] = refsValid
+		}
+		if _, ok := typed["refs_generation"]; !ok {
+			typed["refs_generation"] = refsGeneration
+		}
+		return typed
+	case map[string]string:
+		out := make(map[string]any, len(typed)+2)
+		for k, v := range typed {
+			out[k] = v
+		}
+		out["refs_valid"] = refsValid
+		out["refs_generation"] = refsGeneration
+		return out
+	case nil:
+		return meta
+	default:
+		return map[string]any{
+			"value":           typed,
+			"refs_valid":      refsValid,
+			"refs_generation": refsGeneration,
+		}
 	}
 }
 

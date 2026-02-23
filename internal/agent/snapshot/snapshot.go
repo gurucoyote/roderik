@@ -205,7 +205,7 @@ func AppendProbes(result Result, probes []ProbeItem) Result {
 func ResolveRef(page *rod.Page, refs RefMap, id string) (*rod.Element, error) {
 	ref, ok := refs[id]
 	if !ok {
-		return nil, fmt.Errorf("unknown ref %q", id)
+		return nil, fmt.Errorf("unknown ref %q (run snapshot to refresh refs)", id)
 	}
 	return Resolve(page, ref)
 }

@@ -62,6 +62,9 @@ roderik agent-client <command> [args...]
 ```
 { "version": 1, "id": "r123", "success": true, "data": { "snapshot": "...", "refs": { ... } } }
 ```
+Responses include ref freshness metadata:
+- `refs_valid` (bool): whether refs are currently valid.
+- `refs_generation` (int): increments on each snapshot.
 
 ### Error
 ```
@@ -123,6 +126,7 @@ Future work.
 - DOM mutation invalidation is deferred (explicitly out of scope for Phase 1).
 - Snapshot regenerates the ref map and resets numbering.
 - Note: if refs are used after DOM changes without navigation, behavior may be stale; future work should invalidate on click/type or DOM mutation events.
+- When refs are invalid, responses include `refs_valid=false` and the client warns to re-run `snapshot`.
 
 ### Ref Resolution
 - Prefer `BackendNodeID` -> `proto.DOMResolveNode` -> `page.ElementFromObject`.

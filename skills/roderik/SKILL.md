@@ -12,6 +12,7 @@ allowed-tools: Bash(./roderik agent-client:*), Bash(./roderik agent-daemon:*)
    - Windows desktop attach: `./roderik agent-daemon --desktop --profile <dir> --profile-title "Friendly Title"`
 2. **Open URL**: `./roderik agent-client open <url>`
 3. **Snapshot for refs**: `./roderik agent-client snapshot -i`
+   - If you see `[agent] refs are invalid`, re-run `snapshot` before using `@e*` refs.
 4. **Interact using refs or selectors**: `click`, `fill`, `type`, `press`
 5. **Re-snapshot after navigation or DOM changes**
 
