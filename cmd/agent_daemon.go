@@ -12,6 +12,7 @@ var agentDaemonSession string
 var agentDaemonDesktop bool
 var agentDaemonProfile string
 var agentDaemonProfileTitle string
+var agentDaemonLogFile string
 
 var agentDaemonCmd = &cobra.Command{
 	Use:   "agent-daemon",
@@ -23,6 +24,7 @@ var agentDaemonCmd = &cobra.Command{
 			Desktop:      agentDaemonDesktop,
 			Profile:      agentDaemonProfile,
 			ProfileTitle: agentDaemonProfileTitle,
+			LogFile:      agentDaemonLogFile,
 		})
 	},
 }
@@ -32,5 +34,6 @@ func init() {
 	agentDaemonCmd.Flags().BoolVar(&agentDaemonDesktop, "desktop", false, "Attach to Windows desktop Chrome")
 	agentDaemonCmd.Flags().StringVar(&agentDaemonProfile, "profile", "", "Windows Chrome profile directory to use")
 	agentDaemonCmd.Flags().StringVar(&agentDaemonProfileTitle, "profile-title", "", "Override the profile window title")
+	agentDaemonCmd.Flags().StringVar(&agentDaemonLogFile, "log-file", "", "Append daemon logs to the specified file")
 	RootCmd.AddCommand(agentDaemonCmd)
 }

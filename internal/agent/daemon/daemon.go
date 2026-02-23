@@ -46,6 +46,7 @@ type Config struct {
 	Desktop      bool
 	Profile      string
 	ProfileTitle string
+	LogFile      string
 }
 
 type Session struct {
@@ -69,6 +70,17 @@ func Run(ctx context.Context, cfg Config) error {
 }
 
 func runWithServer(ctx context.Context, cfg Config, server *Server) error {
+	if cfg.LogFile != "" {
+		logFile, err := os.OpenFile(cfg.LogFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			return fmt.Errorf("open log file: %w", err)
+		}
+		defer func() {
+			_ = logFile.Close()
+		}()
+		log.SetOutput(io.MultiWriter(os.Stderr, logFile))
+	}
+
 	session := cfg.Session
 	if session == "" {
 		session = defaultSessionName
