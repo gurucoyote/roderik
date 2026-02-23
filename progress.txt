@@ -50,3 +50,4 @@
 2026-02-23: Added ping-based version mismatch warnings for agent-client (roderik-7xc).
 2026-02-23: Closed roderik-3zq (Windows build fixes for desktop attach).
 2026-02-23: Closed roderik-toz (desktop attach logging).
+2026-02-23: Closed roderik-y08 (daemon log file flag).
