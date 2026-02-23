@@ -45,3 +45,4 @@
 
 - roderik-due: tracked credential spec in ticket and committed docs updates.
 2026-02-22: Added desktop attach support for agent-daemon/client via internal desktop helper; closed roderik-aao.
+2026-02-23: Improved agent-client autostart wait/backoff and clearer startup errors (roderik-83j).
