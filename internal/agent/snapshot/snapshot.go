@@ -70,6 +70,7 @@ func Snapshot(page *rod.Page, opts Options) (Result, error) {
 		result = AppendProbes(result, probes)
 	}
 	result = AppendFrameSnapshots(page, result, opts)
+	result = AppendDOMTables(page, result)
 	return result, nil
 }
 
@@ -82,9 +83,19 @@ func queryAXTree(page *rod.Page, selector string) (*proto.AccessibilityQueryAXTr
 		return proto.AccessibilityQueryAXTree{BackendNodeID: backendID}.Call(page)
 	}
 
-	tree, err := (proto.AccessibilityQueryAXTree{}).Call(page)
-	if err == nil {
+	tree, err := fallbackAXTree(
+		func() (*proto.AccessibilityQueryAXTreeResult, error) {
+			return (proto.AccessibilityQueryAXTree{}).Call(page)
+		},
+		func() (*proto.AccessibilityGetFullAXTreeResult, error) {
+			return (proto.AccessibilityGetFullAXTree{}).Call(page)
+		},
+	)
+	if err == nil && len(tree.Nodes) > 0 {
 		return tree, nil
+	}
+	if err == nil && len(tree.Nodes) == 0 {
+		err = fmt.Errorf("snapshot: empty accessibility tree")
 	}
 
 	backendID, selErr := backendNodeIDForSelector(page, "body")
@@ -92,6 +103,29 @@ func queryAXTree(page *rod.Page, selector string) (*proto.AccessibilityQueryAXTr
 		return nil, err
 	}
 	return proto.AccessibilityQueryAXTree{BackendNodeID: backendID}.Call(page)
+}
+
+func fallbackAXTree(
+	query func() (*proto.AccessibilityQueryAXTreeResult, error),
+	full func() (*proto.AccessibilityGetFullAXTreeResult, error),
+) (*proto.AccessibilityQueryAXTreeResult, error) {
+	tree, err := query()
+	if err != nil || len(tree.Nodes) > 0 {
+		return tree, err
+	}
+	if full == nil {
+		return tree, nil
+	}
+	fullTree, fullErr := full()
+	if fullErr != nil || len(fullTree.Nodes) == 0 {
+		return tree, fullErr
+	}
+	return &proto.AccessibilityQueryAXTreeResult{Nodes: fullTree.Nodes}, nil
+}
+
+type domTable struct {
+	Index int        `json:"index"`
+	Rows  [][]string `json:"rows"`
 }
 
 func BuildFromTree(tree *proto.AccessibilityQueryAXTreeResult, opts Options) Result {
@@ -210,8 +244,86 @@ func AppendFrameSnapshots(page *rod.Page, result Result, opts Options) Result {
 	return result
 }
 
+func AppendDOMTables(page *rod.Page, result Result) Result {
+	if page == nil {
+		return result
+	}
+	if result.Text != "" && strings.Contains(result.Text, "row") {
+		return result
+	}
+	tables, err := fetchDOMTables(page)
+	if err != nil {
+		if strings.TrimSpace(result.Text) == "" {
+			result.Text = fmt.Sprintf("dom-table error: %v", err)
+		}
+		return result
+	}
+	if len(tables) == 0 {
+		return result
+	}
+	tableText := formatDOMTables(tables)
+	if strings.TrimSpace(tableText) == "" {
+		return result
+	}
+	var sb strings.Builder
+	if result.Text != "" {
+		sb.WriteString(result.Text)
+		sb.WriteString("\n")
+	}
+	sb.WriteString(tableText)
+	result.Text = strings.TrimRight(sb.String(), "\n")
+	return result
+}
 
+func fetchDOMTables(page *rod.Page) ([]domTable, error) {
+	const js = `() => {
+		const maxRows = 50;
+		const maxCols = 10;
+		const maxCell = 120;
+		const tables = Array.from(document.querySelectorAll('table'));
+		const out = tables.map((t, index) => {
+			const rows = Array.from(t.querySelectorAll('tr')).slice(0, maxRows).map(tr => {
+				return Array.from(tr.querySelectorAll('th,td')).slice(0, maxCols).map(cell => {
+					let text = (cell.innerText || cell.textContent || '').trim().replace(/\s+/g, ' ');
+					if (text.length > maxCell) text = text.slice(0, maxCell);
+					return text;
+				});
+			});
+			return {index, rows};
+		});
+		return JSON.stringify(out);
+	}`
+	res, err := page.Eval(js)
+	if err != nil || res == nil {
+		return nil, err
+	}
+	raw := strings.TrimSpace(res.Value.String())
+	if raw == "" || raw == "null" {
+		return nil, nil
+	}
+	var tables []domTable
+	if err := json.Unmarshal([]byte(raw), &tables); err != nil {
+		return nil, err
+	}
+	return tables, nil
+}
 
+func formatDOMTables(tables []domTable) string {
+	var sb strings.Builder
+	for _, table := range tables {
+		if len(table.Rows) == 0 {
+			continue
+		}
+		fmt.Fprintf(&sb, "dom-table[%d]\n", table.Index)
+		for _, row := range table.Rows {
+			if len(row) == 0 {
+				continue
+			}
+			fmt.Fprintf(&sb, "  row: %s\n", strings.Join(row, " | "))
+		}
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
 
 func collectFrameIDs(tree *proto.PageFrameTree) []proto.PageFrameID {
 	if tree == nil {

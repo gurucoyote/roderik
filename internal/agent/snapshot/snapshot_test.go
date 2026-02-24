@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -82,9 +83,99 @@ func TestBuildFromTreeInteractiveFilters(t *testing.T) {
 	}
 }
 
+func TestFallbackAXTreeUsesFullWhenQueryEmpty(t *testing.T) {
+	queryCalled := 0
+	fullCalled := 0
+	tree, err := fallbackAXTree(
+		func() (*proto.AccessibilityQueryAXTreeResult, error) {
+			queryCalled++
+			return &proto.AccessibilityQueryAXTreeResult{}, nil
+		},
+		func() (*proto.AccessibilityGetFullAXTreeResult, error) {
+			fullCalled++
+			return &proto.AccessibilityGetFullAXTreeResult{
+				Nodes: []*proto.AccessibilityAXNode{
+					{NodeID: proto.AccessibilityAXNodeID("root")},
+				},
+			}, nil
+		},
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if queryCalled != 1 || fullCalled != 1 {
+		t.Fatalf("expected query=1 full=1 calls, got query=%d full=%d", queryCalled, fullCalled)
+	}
+	if len(tree.Nodes) != 1 {
+		t.Fatalf("expected 1 node, got %d", len(tree.Nodes))
+	}
+}
 
+func TestFallbackAXTreeSkipsFullWhenQueryHasNodes(t *testing.T) {
+	queryCalled := 0
+	fullCalled := 0
+	tree, err := fallbackAXTree(
+		func() (*proto.AccessibilityQueryAXTreeResult, error) {
+			queryCalled++
+			return &proto.AccessibilityQueryAXTreeResult{
+				Nodes: []*proto.AccessibilityAXNode{
+					{NodeID: proto.AccessibilityAXNodeID("root")},
+				},
+			}, nil
+		},
+		func() (*proto.AccessibilityGetFullAXTreeResult, error) {
+			fullCalled++
+			return &proto.AccessibilityGetFullAXTreeResult{}, nil
+		},
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if queryCalled != 1 || fullCalled != 0 {
+		t.Fatalf("expected query=1 full=0 calls, got query=%d full=%d", queryCalled, fullCalled)
+	}
+	if len(tree.Nodes) != 1 {
+		t.Fatalf("expected 1 node, got %d", len(tree.Nodes))
+	}
+}
 
+func TestFallbackAXTreePropagatesQueryError(t *testing.T) {
+	queryCalled := 0
+	fullCalled := 0
+	_, err := fallbackAXTree(
+		func() (*proto.AccessibilityQueryAXTreeResult, error) {
+			queryCalled++
+			return nil, errors.New("boom")
+		},
+		func() (*proto.AccessibilityGetFullAXTreeResult, error) {
+			fullCalled++
+			return &proto.AccessibilityGetFullAXTreeResult{}, nil
+		},
+	)
+	if err == nil {
+		t.Fatalf("expected error")
+	}
+	if queryCalled != 1 || fullCalled != 0 {
+		t.Fatalf("expected query=1 full=0 calls, got query=%d full=%d", queryCalled, fullCalled)
+	}
+}
 
+func TestFormatDOMTables(t *testing.T) {
+	tables := []domTable{
+		{Index: 0, Rows: [][]string{{"Name", "Type"}, {"Alpha", "Beta"}}},
+		{Index: 1, Rows: [][]string{}},
+	}
+	got := formatDOMTables(tables)
+	if !strings.Contains(got, "dom-table[0]") {
+		t.Fatalf("expected table label, got %q", got)
+	}
+	if !strings.Contains(got, "row: Name | Type") {
+		t.Fatalf("expected header row, got %q", got)
+	}
+	if strings.Contains(got, "dom-table[1]") {
+		t.Fatalf("expected empty table to be skipped, got %q", got)
+	}
+}
 
 func TestCollectFrameIDs(t *testing.T) {
 	tree := &proto.PageFrameTree{
