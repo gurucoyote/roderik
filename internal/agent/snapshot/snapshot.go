@@ -69,6 +69,7 @@ func Snapshot(page *rod.Page, opts Options) (Result, error) {
 		}
 		result = AppendProbes(result, probes)
 	}
+	result = AppendFrameSnapshots(page, result, opts)
 	return result, nil
 }
 
@@ -171,6 +172,59 @@ func BuildFromTree(tree *proto.AccessibilityQueryAXTreeResult, opts Options) Res
 	walk(idMap[rootID], 0)
 
 	return Result{Text: strings.TrimRight(sb.String(), "\n"), Refs: refs}
+}
+
+func AppendFrameSnapshots(page *rod.Page, result Result, opts Options) Result {
+	if page == nil || opts.Selector != "" {
+		return result
+	}
+	tree, err := (proto.PageGetFrameTree{}).Call(page)
+	if err != nil || tree == nil || tree.FrameTree == nil {
+		return result
+	}
+	frameIDs := collectFrameIDs(tree.FrameTree)
+	if len(frameIDs) == 0 {
+		return result
+	}
+
+	var sb strings.Builder
+	if result.Text != "" {
+		sb.WriteString(result.Text)
+		sb.WriteString("\n")
+	}
+	for _, frameID := range frameIDs {
+		full, err := (proto.AccessibilityGetFullAXTree{FrameID: frameID}).Call(page)
+		if err != nil || len(full.Nodes) == 0 {
+			continue
+		}
+		frameResult := BuildFromTree(&proto.AccessibilityQueryAXTreeResult{Nodes: full.Nodes}, opts)
+		if strings.TrimSpace(frameResult.Text) == "" {
+			continue
+		}
+		fmt.Fprintf(&sb, "frame %s\n", frameID)
+		for _, line := range strings.Split(frameResult.Text, "\n") {
+			fmt.Fprintf(&sb, "  %s\n", line)
+		}
+	}
+	result.Text = strings.TrimRight(sb.String(), "\n")
+	return result
+}
+
+
+
+
+func collectFrameIDs(tree *proto.PageFrameTree) []proto.PageFrameID {
+	if tree == nil {
+		return nil
+	}
+	var ids []proto.PageFrameID
+	for _, child := range tree.ChildFrames {
+		if child != nil && child.Frame != nil {
+			ids = append(ids, child.Frame.ID)
+		}
+		ids = append(ids, collectFrameIDs(child)...)
+	}
+	return ids
 }
 
 func AppendProbes(result Result, probes []ProbeItem) Result {

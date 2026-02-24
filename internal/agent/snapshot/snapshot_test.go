@@ -82,6 +82,29 @@ func TestBuildFromTreeInteractiveFilters(t *testing.T) {
 	}
 }
 
+
+
+
+
+func TestCollectFrameIDs(t *testing.T) {
+	tree := &proto.PageFrameTree{
+		Frame: &proto.PageFrame{ID: "root"},
+		ChildFrames: []*proto.PageFrameTree{
+			{Frame: &proto.PageFrame{ID: "child-1"}},
+			{Frame: &proto.PageFrame{ID: "child-2"}, ChildFrames: []*proto.PageFrameTree{
+				{Frame: &proto.PageFrame{ID: "grandchild-1"}},
+			}},
+		},
+	}
+	ids := collectFrameIDs(tree)
+	if len(ids) != 3 {
+		t.Fatalf("expected 3 ids, got %d", len(ids))
+	}
+	if ids[0] != "child-1" || ids[1] != "child-2" || ids[2] != "grandchild-1" {
+		t.Fatalf("unexpected ids: %v", ids)
+	}
+}
+
 func axRole(role string) *proto.AccessibilityAXValue {
 	return &proto.AccessibilityAXValue{Type: proto.AccessibilityAXValueTypeRole, Value: gson.New(role)}
 }
