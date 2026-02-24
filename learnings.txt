@@ -1,0 +1,4 @@
+2026-02-24: AX snapshotting can return an empty tree from queryAXTree; a fallback to getFullAXTree restores coverage.
+2026-02-24: DOM-derived table extraction is a practical fallback when AX trees omit dynamic table rows.
+2026-02-24: Snapshot capture should merge iframe AX trees to avoid missing content loaded in nested frames.
+2026-02-24: Profile lock errors can silently force temp profiles; logging the chosen profile dir helps explain login persistence issues.

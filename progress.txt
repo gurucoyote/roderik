@@ -52,3 +52,11 @@
 2026-02-23: Closed roderik-toz (desktop attach logging).
 2026-02-23: Closed roderik-y08 (daemon log file flag).
 2026-02-23: Closed roderik-67a (default Roderik desktop profile + bring to front).
+2026-02-24: Created ticket roderik-db8 for snapshot AX-tree fallback when queryAXTree returns empty.
+2026-02-24: Created ticket roderik-7ic for iframe AX tree merge in snapshots.
+2026-02-24: Created ticket roderik-7mp to log agent-daemon profile directory usage.
+2026-02-24: Created ticket roderik-5lr to fix daemon tests broken by roderik-aao signature changes; updated tests and committed.
+2026-02-24: Closed roderik-db8 after adding AX snapshot fallback + DOM table fallback with tests.
+2026-02-24: Closed roderik-7ic after adding iframe AX tree snapshot merge + tests.
+2026-02-24: Closed roderik-7mp after logging agent-daemon profile usage.
+2026-02-24: Added learnings.txt with snapshot fallback + profile logging takeaways.
