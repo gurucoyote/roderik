@@ -766,7 +766,8 @@ func ensureBrowser(ctx context.Context, session *Session, cfg Config) (*rod.Brow
 	if !found {
 		return nil, errors.New("browser executable path not found")
 	}
-	launch := func(dir string) (string, error) {
+	launch := func(dir string, label string) (string, error) {
+		log.Printf("[AGENT] launching browser profile=%s path=%s", label, dir)
 		return launcher.New().Bin(path).
 			Set("disable-web-security").
 			Set("disable-setuid-sandbox").
@@ -778,13 +779,14 @@ func ensureBrowser(ctx context.Context, session *Session, cfg Config) (*rod.Brow
 			Launch()
 	}
 
-	controlURL, err := launch(profileDir)
+	controlURL, err := launch(profileDir, "persistent")
 	if err != nil && isProfileLockError(err) {
 		tempDir, mkErr := os.MkdirTemp(userData, "agent-profile-")
 		if mkErr != nil {
 			return nil, fmt.Errorf("create temp profile: %w", mkErr)
 		}
-		controlURL, err = launch(tempDir)
+		log.Printf("[AGENT] persistent profile locked, falling back to temp profile")
+		controlURL, err = launch(tempDir, "temp")
 	}
 	if err != nil {
 		return nil, fmt.Errorf("launch browser: %w", err)
