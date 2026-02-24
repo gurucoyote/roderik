@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"testing"
 
 	"roderik/internal/agent/protocol"
@@ -8,7 +9,7 @@ import (
 
 func TestHandlePressRequiresKey(t *testing.T) {
 	req := protocol.Request{Version: protocol.Version, ID: "r1", Action: "press", Params: []byte(`{}`)}
-	resp := handlePress(req, NewSession())
+	resp := handlePress(context.Background(), req, NewSession(), Config{})
 	if resp.Success == nil || *resp.Success {
 		t.Fatalf("expected error response")
 	}
