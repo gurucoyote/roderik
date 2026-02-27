@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -40,6 +41,21 @@ func AttachToWindowsChrome(ctx context.Context, cfg AttachConfig) (AttachResult,
 	if logf == nil {
 		logf = func(string, ...interface{}) {}
 	}
+
+	if wsURL, hostUsed, ok := devToolsFromActivePort(logf); ok {
+		logf("found DevToolsActivePort; attaching without launching\n")
+		return attachViaWebSocket(logf, wsURL, hostUsed)
+	}
+
+	wsURL, hostUsed, err := pollWebSocketURL(ctx, logf, pollConfig{
+		MaxAttempts: 2,
+		Pause:       150 * time.Millisecond,
+	})
+	if err == nil {
+		logf("found existing Chrome DevTools endpoint; attaching without launching\n")
+		return attachViaWebSocket(logf, wsURL, hostUsed)
+	}
+	logf("no existing Chrome DevTools endpoint detected; launching Chrome\n")
 
 	winChrome, err := FindChromeOnWindows()
 	if err != nil {
@@ -72,6 +88,15 @@ func AttachToWindowsChrome(ctx context.Context, cfg AttachConfig) (AttachResult,
 		"--user-data-dir=" + userDataDir,
 		"--no-first-run",
 		"--no-default-browser-check",
+		"--window-position=40,40",
+		"--window-size=1200,900",
+	}
+	if strings.TrimSpace(os.Getenv("RODERIK_DESKTOP_TABBED")) == "" {
+		startURL := strings.TrimSpace(os.Getenv("RODERIK_DESKTOP_START_URL"))
+		if startURL == "" {
+			startURL = "https://example.com/roderik-app"
+		}
+		args0 = append(args0, "--app="+startURL)
 	}
 	logf("spawning cmd.exe %v\n", args0)
 	cmd0 := exec.Command("cmd.exe", args0...)
@@ -79,11 +104,280 @@ func AttachToWindowsChrome(ctx context.Context, cfg AttachConfig) (AttachResult,
 		return AttachResult{}, fmt.Errorf("failed to start Windows Chrome: %w", err)
 	}
 
-	wsURL, hostUsed, err := pollWebSocketURL(ctx, logf)
+	wsURL, hostUsed, err = pollWebSocketURL(ctx, logf, pollConfig{})
 	if err != nil {
 		return AttachResult{}, err
 	}
 
+	return attachViaWebSocket(logf, wsURL, hostUsed)
+}
+
+type pollConfig struct {
+	MaxAttempts int
+	Pause       time.Duration
+}
+
+func pollWebSocketURL(ctx context.Context, logf func(string, ...interface{}), cfg pollConfig) (string, string, error) {
+	hosts := []string{"127.0.0.1", "localhost"}
+	if isWSL() {
+		resolv, err := os.ReadFile("/etc/resolv.conf")
+		if err != nil {
+			return "", "", fmt.Errorf("cannot read resolv.conf: %w", err)
+		}
+		var hostIP string
+		for _, line := range strings.Split(string(resolv), "\n") {
+			if strings.HasPrefix(line, "nameserver") {
+				parts := strings.Fields(line)
+				if len(parts) >= 2 {
+					hostIP = parts[1]
+				}
+				break
+			}
+		}
+		if hostIP == "" {
+			return "", "", fmt.Errorf("could not determine host IP from /etc/resolv.conf")
+		}
+		logf("using host IP = %s\n", hostIP)
+		hosts = append([]string{hostIP}, hosts...)
+	}
+
+	const (
+		defaultAttempts = 20
+		defaultPause    = 300 * time.Millisecond
+	)
+	maxAttempts := cfg.MaxAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = defaultAttempts
+	}
+	pause := cfg.Pause
+	if pause <= 0 {
+		pause = defaultPause
+	}
+	var wsURL string
+	var hostUsed string
+	for _, h := range hosts {
+		for i := 0; i < maxAttempts; i++ {
+			select {
+			case <-ctx.Done():
+				return "", "", ctx.Err()
+			default:
+			}
+			u := fmt.Sprintf("http://%s:9222/json/version", h)
+			logf("  polling %s (try %d/%d)\n", u, i+1, maxAttempts)
+			resp, err := http.Get(u)
+			if err != nil {
+				logf("    GET error: %v\n", err)
+				time.Sleep(pause)
+				continue
+			}
+			if resp.StatusCode != http.StatusOK {
+				logf("    HTTP status: %d\n", resp.StatusCode)
+				resp.Body.Close()
+				time.Sleep(pause)
+				continue
+			}
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			var info map[string]interface{}
+			if err := json.Unmarshal(body, &info); err != nil {
+				logf("    JSON error: %v\n", err)
+				time.Sleep(pause)
+				continue
+			}
+			if s, ok := info["webSocketDebuggerUrl"].(string); ok {
+				wsURL = s
+				hostUsed = h
+				break
+			}
+			time.Sleep(pause)
+		}
+		if wsURL != "" {
+			break
+		}
+		logf("no debugger URL on host %s, trying next\n", h)
+	}
+	if wsURL == "" {
+		return "", "", fmt.Errorf("could not get WebSocket URL – is Chrome running with --remote-debugging?")
+	}
+	logf("raw wsURL = %s\n", wsURL)
+	return wsURL, hostUsed, nil
+}
+
+func devToolsFromActivePort(logf func(string, ...interface{})) (string, string, bool) {
+	roots := windowsUserDataDirs(logf)
+	for _, root := range roots {
+		port, wsPath, ok := readDevToolsActivePort(root)
+		if !ok {
+			continue
+		}
+		wsURL, hostUsed, err := probeDevToolsPort(logf, port)
+		if err == nil && hostUsed != "" {
+			if wsPath != "" {
+				return buildDevToolsWSURL(hostUsed, port, wsPath), hostUsed, true
+			}
+			if wsURL != "" {
+				return wsURL, hostUsed, true
+			}
+		}
+	}
+	return "", "", false
+}
+
+func windowsUserDataDirs(logf func(string, ...interface{})) []string {
+	localAppData, err := resolveWindowsLocalAppData(logf)
+	if err == nil && localAppData != "" {
+		return []string{
+			filepath.Join(localAppData, "Google", "Chrome", "User Data"),
+			filepath.Join(localAppData, "Google", "Chrome SxS", "User Data"),
+			filepath.Join(localAppData, "Chromium", "User Data"),
+		}
+	}
+	root, err := ResolveWindowsUserDataRoot(logf)
+	if err == nil && root != "" {
+		roots := []string{root}
+		if alt := deriveUserDataDir(root, "Google\\Chrome", "Google\\Chrome SxS"); alt != "" {
+			roots = append(roots, alt)
+		}
+		if alt := deriveUserDataDir(root, "Google\\Chrome", "Chromium"); alt != "" {
+			roots = append(roots, alt)
+		}
+		return roots
+	}
+	return nil
+}
+
+func deriveUserDataDir(root, from, to string) string {
+	needle := `\` + from + `\User Data`
+	if !strings.Contains(root, needle) {
+		return ""
+	}
+	return strings.Replace(root, needle, `\`+to+`\User Data`, 1)
+}
+
+func resolveWindowsLocalAppData(logf func(string, ...interface{})) (string, error) {
+	if runtime.GOOS == "windows" {
+		local := os.Getenv("LOCALAPPDATA")
+		if local == "" {
+			return "", fmt.Errorf("LOCALAPPDATA not set")
+		}
+		return local, nil
+	}
+	cmd := exec.Command("cmd.exe", "/C", "echo", "%LOCALAPPDATA%")
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve %%LOCALAPPDATA%%: %w", err)
+	}
+	local := strings.TrimSpace(string(out))
+	if local == "" {
+		if logf != nil {
+			logf("warning: LOCALAPPDATA expanded to empty string, using default data-dir\n")
+		}
+		return `C:\Users\WSL\AppData\Local`, nil
+	}
+	return local, nil
+}
+
+func readDevToolsActivePort(userDataRootWin string) (int, string, bool) {
+	portPathWin := userDataRootWin + `\DevToolsActivePort`
+	portPath, err := WindowsToHostPath(portPathWin)
+	if err != nil {
+		return 0, "", false
+	}
+	raw, err := os.ReadFile(portPath)
+	if err != nil {
+		return 0, "", false
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) == 0 {
+		return 0, "", false
+	}
+	port, err := strconv.Atoi(strings.TrimSpace(lines[0]))
+	if err != nil || port <= 0 {
+		return 0, "", false
+	}
+	wsPath := ""
+	if len(lines) > 1 {
+		wsPath = strings.TrimSpace(lines[1])
+	}
+	return port, wsPath, true
+}
+
+func probeDevToolsPort(logf func(string, ...interface{}), port int) (string, string, error) {
+	hosts := devToolsHosts(logf)
+	var lastErr error
+	for _, host := range hosts {
+		u := fmt.Sprintf("http://%s:%d/json/version", host, port)
+		logf("  probing %s\n", u)
+		resp, err := http.Get(u)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			lastErr = fmt.Errorf("devtools status: %d", resp.StatusCode)
+			resp.Body.Close()
+			continue
+		}
+		body, readErr := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if readErr != nil {
+			lastErr = readErr
+			continue
+		}
+		var info map[string]interface{}
+		if err := json.Unmarshal(body, &info); err != nil {
+			lastErr = err
+			continue
+		}
+		if s, ok := info["webSocketDebuggerUrl"].(string); ok && s != "" {
+			return s, host, nil
+		}
+		lastErr = errors.New("devtools version: missing websocket url")
+	}
+	if lastErr == nil {
+		lastErr = errors.New("devtools version: no hosts reachable")
+	}
+	return "", "", lastErr
+}
+
+func buildDevToolsWSURL(host string, port int, wsPath string) string {
+	path := strings.TrimSpace(wsPath)
+	if path == "" {
+		return fmt.Sprintf("ws://%s:%d", host, port)
+	}
+	if strings.HasPrefix(path, "ws://") || strings.HasPrefix(path, "wss://") {
+		return path
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return fmt.Sprintf("ws://%s:%d%s", host, port, path)
+}
+
+func devToolsHosts(logf func(string, ...interface{})) []string {
+	hosts := []string{"127.0.0.1", "localhost"}
+	if isWSL() {
+		resolv, err := os.ReadFile("/etc/resolv.conf")
+		if err != nil {
+			if logf != nil {
+				logf("warning: cannot read resolv.conf: %v\n", err)
+			}
+			return hosts
+		}
+		for _, line := range strings.Split(string(resolv), "\n") {
+			if strings.HasPrefix(line, "nameserver") {
+				parts := strings.Fields(line)
+				if len(parts) >= 2 {
+					return append([]string{parts[1]}, hosts...)
+				}
+				break
+			}
+		}
+	}
+	return hosts
+}
+
+func attachViaWebSocket(logf func(string, ...interface{}), wsURL, hostUsed string) (AttachResult, error) {
 	if strings.Contains(wsURL, "0.0.0.0") && hostUsed != "" {
 		wsURL = strings.Replace(wsURL, "0.0.0.0", hostUsed, 1)
 		logf("rewrote wsURL to %s\n", wsURL)
@@ -103,7 +397,18 @@ func AttachToWindowsChrome(ctx context.Context, cfg AttachConfig) (AttachResult,
 	logf("attached to Chrome DevTools: host=%s ws=%s pages=%d\n", hostUsed, wsURL, len(pages))
 
 	var page *rod.Page
-	if len(pages) == 0 {
+	if best, err := pickBestTargetPage(browser); err == nil && best != nil {
+		page = best.Context(context.Background())
+		if _, err := page.Activate(); err != nil {
+			logf("warning: failed to activate page: %v\n", err)
+		}
+		if err := (proto.PageBringToFront{}).Call(page); err != nil {
+			logf("warning: failed to bring page to front: %v\n", err)
+		}
+		if info, err := page.Timeout(2 * time.Second).Info(); err == nil && info != nil && info.Title != "" {
+			logf("active page title: %s\n", info.Title)
+		}
+	} else if len(pages) == 0 {
 		newPage, err := browser.Page(proto.TargetCreateTarget{URL: ""})
 		if err != nil {
 			return AttachResult{}, fmt.Errorf("failed to open new Chrome page: %w", err)
@@ -133,83 +438,54 @@ func AttachToWindowsChrome(ctx context.Context, cfg AttachConfig) (AttachResult,
 	}, nil
 }
 
-func pollWebSocketURL(ctx context.Context, logf func(string, ...interface{})) (string, string, error) {
-	hosts := []string{"127.0.0.1", "localhost"}
-	if isWSL() {
-		resolv, err := os.ReadFile("/etc/resolv.conf")
-		if err != nil {
-			return "", "", fmt.Errorf("cannot read resolv.conf: %w", err)
-		}
-		var hostIP string
-		for _, line := range strings.Split(string(resolv), "\n") {
-			if strings.HasPrefix(line, "nameserver") {
-				parts := strings.Fields(line)
-				if len(parts) >= 2 {
-					hostIP = parts[1]
-				}
-				break
-			}
-		}
-		if hostIP == "" {
-			return "", "", fmt.Errorf("could not determine host IP from /etc/resolv.conf")
-		}
-		logf("using host IP = %s\n", hostIP)
-		hosts = append([]string{hostIP}, hosts...)
+func pickBestTargetPage(browser *rod.Browser) (*rod.Page, error) {
+	res, err := proto.TargetGetTargets{}.Call(browser)
+	if err != nil {
+		return nil, err
 	}
+	var best *proto.TargetTargetInfo
+	bestScore := -1
+	for _, info := range res.TargetInfos {
+		score := 0
+		if info.Attached {
+			score += 2
+		}
+		if info.URL != "" {
+			score++
+		}
+		if isUserFacingURL(info.URL) {
+			score += 3
+		}
+		if score > bestScore {
+			bestScore = score
+			best = info
+		}
+	}
+	if best == nil || best.TargetID == "" {
+		return nil, nil
+	}
+	return browser.PageFromTarget(best.TargetID)
+}
 
-	const (
-		maxAttempts = 20
-		pause       = 300 * time.Millisecond
-	)
-	var wsURL string
-	var hostUsed string
-	for _, h := range hosts {
-		for i := 0; i < maxAttempts; i++ {
-			select {
-			case <-ctx.Done():
-				return "", "", ctx.Err()
-			default:
-			}
-			time.Sleep(pause)
-			u := fmt.Sprintf("http://%s:9222/json/version", h)
-			logf("  polling %s (try %d/%d)\n", u, i+1, maxAttempts)
-			resp, err := http.Get(u)
-			if err != nil {
-				logf("    GET error: %v\n", err)
-				continue
-			}
-			if resp.StatusCode != http.StatusOK {
-				logf("    HTTP status: %d\n", resp.StatusCode)
-				resp.Body.Close()
-				continue
-			}
-			body, _ := io.ReadAll(resp.Body)
-			resp.Body.Close()
-			var info map[string]interface{}
-			if err := json.Unmarshal(body, &info); err != nil {
-				logf("    JSON error: %v\n", err)
-				continue
-			}
-			if s, ok := info["webSocketDebuggerUrl"].(string); ok {
-				wsURL = s
-				hostUsed = h
-				break
-			}
-		}
-		if wsURL != "" {
-			break
-		}
-		logf("no debugger URL on host %s, trying next\n", h)
+func isUserFacingURL(url string) bool {
+	if strings.TrimSpace(url) == "" {
+		return false
 	}
-	if wsURL == "" {
-		return "", "", fmt.Errorf("could not get WebSocket URL – is Chrome running with --remote-debugging?")
+	for _, prefix := range []string{
+		"chrome://",
+		"about:",
+		"devtools://",
+		"edge://",
+	} {
+		if strings.HasPrefix(url, prefix) {
+			return false
+		}
 	}
-	logf("raw wsURL = %s\n", wsURL)
-	return wsURL, hostUsed, nil
+	return true
 }
 
 func FindChromeOnWindows() (string, error) {
-	outBytes, err := exec.Command("reg", "query", `HKLM\Software\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe`, "/ve").Output()
+	outBytes, err := exec.Command("reg.exe", "query", `HKLM\Software\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe`, "/ve").Output()
 	if err != nil {
 		return "", fmt.Errorf("failed to query chrome.exe in registry: %w", err)
 	}
@@ -508,7 +784,7 @@ func isWSL() bool {
 		return false
 	}
 	if data, err := os.ReadFile("/proc/version"); err == nil {
-		return bytes.Contains(data, []byte("Microsoft"))
+		return strings.Contains(strings.ToLower(string(data)), "microsoft")
 	}
 	return false
 }

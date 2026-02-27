@@ -1,0 +1,54 @@
+2026-02-27 – Started logging the agent-daemon/client sync work so later learnings can be appended here.
+
+- Observed the recent `.md` updates (`docs/agent-daemon-client-spec.md`, `skills/roderik/SKILL.md`) describing `agent-daemon --desktop` behavior, the new `pages/use/close-tab` commands, and the default workflow (start daemon, open, snapshot, interact).
+- Noted the daemon changes that try to keep desktop sessions aligned to user-facing tabs (`internal/agent/daemon/daemon.go`, `internal/desktop/desktop.go`) so the headed Chrome window the user sees matches the target the daemon controls.
+
+Research question: How do `agent-client` and `agent-daemon` communicate? Could two daemons with the same session confuse the client?
+
+- Communication is NDJSON over a local transport managed by `internal/agent/protocol`. The client builds a `protocol.Request`, connects to the socket/port for the configured session, writes the line, and waits for a single response (`internal/agent/client/client.go:70-180`). The daemon listens on a UNIX socket on POSIX or a random TCP port on Windows, stores that port into `<session>.port`, and replies line-by-line with `protocol.Response` (`internal/agent/daemon/daemon.go:132-260`).
+- When the client cannot connect, it auto-spawns `agent-daemon` with the same `--session` (default `default`), waits for the port/socket to appear, and retries (`internal/agent/client/client.go:60-166`). That keeps the command stateless and bound to the named session.
+- If multiple daemon instances start with the same session name, each binds to its own ephemeral port but they all write to the same `<session>.port` file with the most recent port (`listenTCP` simply overwrites the file). Clients always read whatever port is currently recorded, so they effectively talk to the daemon that last wrote the file; the earlier instance keeps running but becomes unreachable because its port is not advertised. There is no per-process locking or session ownership, so two daemon processes can “race” and the client will connect to whichever won the race. Keeping session names unique (or shutting down stray daemons) is the simplest way to avoid this confusion.
+
+Append further learnings below as investigation continues.
+
+2026-02-27 – Windows-specific follow-ups:
+
+- To stop a new Windows daemon from stealing an existing session, I added an `ErrSessionAlreadyRunning` sentinel and, before binding, have `listenTCP` check `<session>.port`. If it can open a TCP connection to the recorded port, the start fails instead of overwriting the socket, so only the original daemon keeps that session (`internal/agent/daemon/daemon.go:200-237`).
+- Desktop attachments already call `page.Activate` plus `proto.PageBringToFront` whenever we pick a “best” page (`internal/desktop/desktop.go:212-258`), so the daemon can ask Chrome to show that tab on the user’s desktop; the same hooks run whenever we attach. No additional RPC is exposed yet, but rerunning those steps would bring any attached window forward.
+- There’s no explicit “is-headless” check in the Windows path—`AttachToWindowsChrome` only runs for headed browsers, while the alternate `ensureBrowser` (headless) path launches Chrome with `launcher.Headless(true)` in Go. We could inspect the running Chrome command line or `proto.TargetTargetInfo` later if we need to detect headless runs, but today the desktop path assumes the window is visible.
+
+Continue logging new discoveries under this file as we iterate.
+
+2026-02-27 – agent-browser Windows daemon research:
+
+- The Node daemon (`src/daemon.ts`) detects Windows via `process.platform === 'win32'`, hashes the session name into a port in the dynamic range (`getPortForSession`) and exposes a TCP server on `127.0.0.1:<port>` rather than a Unix socket. It writes the port number to `<session>.port` plus a PID file so clients can detect stale daemons; `cleanupSocket` removes both when the daemon exits or restarts, mirroring our Go-side cleanup needs (`src/daemon.ts:24-260`, `src/daemon.ts:400-600`).
+- Windows clients derive the connection info from the `.port` file and talk NDJSON over that TCP socket; the daemon still writes the same `<session>.pid` and handles `close` by auto-saving state, stopping the optional stream server, and exiting after a brief delay (`src/daemon.ts:400-600`).
+- Browser lifecycle is managed by `BrowserManager` (`src/browser.ts`). The Playwright launch path supports explicit `autoConnect`/`cdpUrl`, and on Windows the daemon can attach to an existing Chrome by reading `DevToolsActivePort` files in the standard `%LOCALAPPDATA%/Google/Chrome/User Data` directories or by probing ports 9222/9229 (`getChromeUserDataDirs`, `autoConnectViaCDP`, `connectViaCDP`). That mirrors how our Go desktop path tries to sync the headed window to the correct target.
+- The action set exposes a `bringtofront` command (`src/actions.ts:2261-2272`) so clients can explicitly request the Playwright page be focused, matching our need to bring the user-visible Chrome window to the front.
+
+Continue appending research notes here.
+
+2026-02-27 – Root command investigation:
+
+- `RootCmd.PersistentPreRun` still exists, but it immediately returns whenever the invoked command is `agent-daemon` or `agent-client`, so those subcommands skip the CLI/browser initialization entirely (`cmd/root.go:957-1016`). No other persistent hooks run first.
+- The global `Browser`, `Page`, `CurrentElement`, `Desktop`, etc., live in `cmd/root.go` for the legacy CLI/desktop flow, but the agent subcommands do not rely on them; they execute the separate `internal/agent` packages. No shared global state is touched during `agent-client`/`agent-daemon` runs because the root command bail-out happens before any of that state can mutate.
+
+Continue appending as we uncover more setup interactions.
+
+2026-02-27 – Windows daemon/client stability comparison (Roderik vs agent-browser):
+
+- Roderik Windows transport: the daemon listens on an ephemeral TCP port, writes `<session>.port`, and the client reads that port to connect. A new daemon now refuses to start if the port file points to a live TCP listener, which helps avoid session hijacking (`internal/agent/daemon/daemon.go:223-256`, `internal/agent/client/client.go:88-115`).
+- Roderik desktop attach path: `internal/desktop/desktop.go` polls `http://<host>:9222/json/version`, attaches via Rod, then calls `page.Activate` plus `PageBringToFront` for the best target. This is the only place we actively bring the user-facing window forward today (`internal/desktop/desktop.go:38-259`).
+- agent-browser Windows daemon (Node/Playwright): uses a deterministic port derived from the session name and also writes `.port` + `.pid` files. It uses the PID file to detect stale daemons and cleans socket artifacts on shutdown (`/root/3rd/browser/agent-browser/src/daemon.ts:143-260`, `/root/3rd/browser/agent-browser/src/daemon.ts:400-600`).
+- agent-browser desktop attach: `BrowserManager` can auto-connect to an existing Chrome by reading `DevToolsActivePort` in known Chrome user data directories or probing ports 9222/9229, then uses `connectOverCDP` to bind to the headed window (`/root/3rd/browser/agent-browser/src/browser.ts:1380-1550`).
+- agent-browser also exposes an explicit `bringtofront` command that calls `page.bringToFront()` to reassert user-visible focus (`/root/3rd/browser/agent-browser/src/actions.ts:2261-2272`).
+
+Possible mirroring ideas: deterministic port per session (less race-prone), PID file + health check, DevToolsActivePort discovery for more reliable attach, and an explicit `bring-to-front` agent command.
+
+2026-02-27 – DevToolsActivePort mirror detail:
+
+- `DevToolsActivePort` parsing now reads the WebSocket path (second line) and builds a direct `ws://host:port/<path>` URL when available, mirroring agent-browser’s CDP attach flow more closely. We still probe `/json/version` to confirm host reachability but prefer the explicit WS path when present (`internal/desktop/desktop.go`).
+
+2026-02-27 – UX focus pass:
+
+- Added a daemon-side `bring-to-front` action and now reassert focus after `open`, `click`, `fill`, `type`, `press`, and `use` when `--desktop` is active. This mirrors agent-browser’s explicit focus command while making it automatic for common interactions (`internal/agent/daemon/daemon.go`).

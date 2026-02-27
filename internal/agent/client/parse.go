@@ -28,6 +28,14 @@ func ParseCommand(args []string) (ParsedCommand, error) {
 		return parseOpen(args[1:])
 	case "snapshot":
 		return parseSnapshot(args[1:])
+	case "pages":
+		return ParsedCommand{Action: "pages"}, nil
+	case "use":
+		return parseUse(args[1:])
+	case "close-tab":
+		return parseCloseTab(args[1:])
+	case "bring-to-front", "bringtofront":
+		return ParsedCommand{Action: "bring-to-front"}, nil
 	case "click":
 		return parseTarget(args[0], args[1:])
 	case "fill", "type":
@@ -86,6 +94,34 @@ func parseSnapshot(args []string) (ParsedCommand, error) {
 	}
 
 	return ParsedCommand{Action: "snapshot", Params: params}, nil
+}
+
+func parseUse(args []string) (ParsedCommand, error) {
+	if len(args) < 1 {
+		return ParsedCommand{}, fmt.Errorf("use requires target id or index")
+	}
+	target := strings.TrimSpace(args[0])
+	if target == "" {
+		return ParsedCommand{}, fmt.Errorf("use requires target id or index")
+	}
+	if idx, err := strconv.Atoi(target); err == nil {
+		return ParsedCommand{Action: "use", Params: map[string]any{"index": idx}}, nil
+	}
+	return ParsedCommand{Action: "use", Params: map[string]any{"target_id": target}}, nil
+}
+
+func parseCloseTab(args []string) (ParsedCommand, error) {
+	if len(args) < 1 {
+		return ParsedCommand{}, fmt.Errorf("close-tab requires target id or index")
+	}
+	target := strings.TrimSpace(args[0])
+	if target == "" {
+		return ParsedCommand{}, fmt.Errorf("close-tab requires target id or index")
+	}
+	if idx, err := strconv.Atoi(target); err == nil {
+		return ParsedCommand{Action: "close-tab", Params: map[string]any{"index": idx}}, nil
+	}
+	return ParsedCommand{Action: "close-tab", Params: map[string]any{"target_id": target}}, nil
 }
 
 func parseTarget(action string, args []string) (ParsedCommand, error) {

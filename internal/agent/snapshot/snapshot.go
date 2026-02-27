@@ -16,6 +16,7 @@ type Options struct {
 	Compact     bool   `json:"compact,omitempty"`
 	Depth       int    `json:"depth,omitempty"`
 	Selector    string `json:"selector,omitempty"`
+	SkipAXEnable bool  `json:"skip_ax_enable,omitempty"`
 }
 
 type Ref struct {
@@ -52,8 +53,10 @@ func Snapshot(page *rod.Page, opts Options) (Result, error) {
 	if page == nil {
 		return Result{}, fmt.Errorf("snapshot: nil page")
 	}
-	if err := (proto.AccessibilityEnable{}).Call(page); err != nil {
-		return Result{}, fmt.Errorf("snapshot: enable accessibility: %w", err)
+	if !opts.SkipAXEnable {
+		if err := (proto.AccessibilityEnable{}).Call(page); err != nil {
+			return Result{}, fmt.Errorf("snapshot: enable accessibility: %w", err)
+		}
 	}
 
 	tree, err := queryAXTree(page, opts.Selector)

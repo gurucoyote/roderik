@@ -30,6 +30,7 @@ roderik agent-daemon [flags]
 - `--desktop` attaches to a Windows desktop Chrome instance instead of launching headless.
 - `--profile` selects the Windows Chrome profile directory (defaults to `Roderik`).
 - `--profile-title` overrides the friendly profile title (best effort).
+- When `--desktop` is set, the daemon first tries to attach to an already-running Chrome DevTools endpoint (port `9222`) so a human-launched window can be shared; if none is found it launches Chrome.
 
 ### Client
 ```
@@ -87,6 +88,7 @@ Responses include ref freshness metadata:
 - `fill <sel|@ref> <text>`
 - `type <sel|@ref> <text>`
 - `press <key>` (keyboard press on the active element)
+- `bring-to-front` (focus the active page)
 
 ### Wait
 - `wait <selector|ms>`

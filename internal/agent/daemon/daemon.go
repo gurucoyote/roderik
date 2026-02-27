@@ -9,11 +9,13 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -38,7 +40,8 @@ const (
 var sessionNameRe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 var (
-	ErrInvalidSessionName = errors.New("invalid session name")
+	ErrInvalidSessionName   = errors.New("invalid session name")
+	ErrSessionAlreadyRunning = errors.New("session already running")
 )
 
 type Config struct {
@@ -218,12 +221,21 @@ func listenUnix(session, socketDir string) (net.Listener, func(), error) {
 }
 
 func listenTCP(session, socketDir string) (net.Listener, func(), error) {
+	portFile := filepath.Join(socketDir, session+".port")
+	if data, err := os.ReadFile(portFile); err == nil {
+		if port, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
+			addr := fmt.Sprintf("127.0.0.1:%d", port)
+			if conn, err := net.DialTimeout("tcp", addr, 250*time.Millisecond); err == nil {
+				_ = conn.Close()
+				return nil, nil, fmt.Errorf("session %q already running on port %d: %w", session, port, ErrSessionAlreadyRunning)
+			}
+		}
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, nil, fmt.Errorf("listen tcp: %w", err)
 	}
 
-	portFile := filepath.Join(socketDir, session+".port")
 	addr, ok := ln.Addr().(*net.TCPAddr)
 	if !ok {
 		_ = ln.Close()
@@ -316,6 +328,14 @@ func dispatch(ctx context.Context, line []byte, session *Session, cfg Config, se
 		return handleClose(req, session, server)
 	case "snapshot":
 		return handleSnapshot(ctx, req, session, cfg)
+	case "pages":
+		return handlePages(ctx, req, session, cfg)
+	case "use":
+		return handleUse(ctx, req, session, cfg)
+	case "close-tab":
+		return handleCloseTab(ctx, req, session, cfg)
+	case "bring-to-front":
+		return handleBringToFront(ctx, req, session, cfg)
 	case "open":
 		return handleOpen(ctx, req, session, cfg)
 	case "get":
@@ -358,8 +378,24 @@ func handleSnapshot(ctx context.Context, req protocol.Request, session *Session,
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
+	if cfg.Desktop {
+		params.SkipAXEnable = true
+	}
 	result, err := snapshot.Snapshot(page, params)
 	if err != nil {
+		if cfg.Desktop && strings.Contains(err.Error(), "context deadline exceeded") {
+			session.mu.Lock()
+			session.Refs = snapshot.RefMap{}
+			session.RefsValid = true
+			session.RefsGeneration++
+			gen := session.RefsGeneration
+			session.mu.Unlock()
+			return successResponseWithRefs(req.ID, session, map[string]any{
+				"text":            "",
+				"refs":            snapshot.RefMap{},
+				"refs_generation": gen,
+			})
+		}
 		return errorResponse(req.ID, err)
 	}
 	session.mu.Lock()
@@ -373,6 +409,135 @@ func handleSnapshot(ctx context.Context, req protocol.Request, session *Session,
 		"refs":            result.Refs,
 		"refs_generation": gen,
 	})
+}
+
+func handlePages(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	browser, err := ensureBrowser(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	targets, err := listPageTargets(browser)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("pages: %w", err))
+	}
+	pages := make([]map[string]any, 0, len(targets))
+	for idx, info := range targets {
+		pages = append(pages, map[string]any{
+			"index":     idx,
+			"target_id": info.TargetID,
+			"title":     info.Title,
+			"url":       info.URL,
+			"attached":  info.Attached,
+		})
+	}
+	return successResponseWithRefs(req.ID, session, map[string]any{"pages": pages})
+}
+
+type useParams struct {
+	TargetID string `json:"target_id"`
+	Index    int    `json:"index"`
+}
+
+func handleUse(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	var params useParams
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("use params: %w", err))
+	}
+	if params.TargetID == "" && params.Index < 0 {
+		return errorResponse(req.ID, errors.New("use: target_id or index required"))
+	}
+	browser, err := ensureBrowser(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+
+	targetID := params.TargetID
+	if targetID == "" {
+		targets, err := listPageTargets(browser)
+		if err != nil {
+			return errorResponse(req.ID, fmt.Errorf("use: %w", err))
+		}
+		if params.Index < 0 || params.Index >= len(targets) {
+			return errorResponse(req.ID, fmt.Errorf("use: index %d out of range", params.Index))
+		}
+		targetID = string(targets[params.Index].TargetID)
+	}
+
+	page, err := browser.PageFromTarget(proto.TargetTargetID(targetID))
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("use: %w", err))
+	}
+	if _, err := page.Activate(); err != nil {
+		log.Printf("[AGENT] warning: failed to activate page %s: %v", targetID, err)
+	}
+	session.mu.Lock()
+	session.Page = page
+	session.mu.Unlock()
+	if cfg.Desktop {
+		if resp := bringPageToFront(req.ID, session); resp != nil {
+			return *resp
+		}
+	}
+
+	var title, url string
+	if info, err := page.Timeout(2 * time.Second).Info(); err == nil && info != nil {
+		title = info.Title
+		url = info.URL
+	}
+	return successResponseWithRefs(req.ID, session, map[string]any{
+		"target_id": targetID,
+		"title":     title,
+		"url":       url,
+	})
+}
+
+type closeTabParams struct {
+	TargetID string `json:"target_id"`
+	Index    int    `json:"index"`
+}
+
+func handleCloseTab(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	var params closeTabParams
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("close-tab params: %w", err))
+	}
+	if params.TargetID == "" && params.Index < 0 {
+		return errorResponse(req.ID, errors.New("close-tab: target_id or index required"))
+	}
+	browser, err := ensureBrowser(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+
+	targetID := params.TargetID
+	if targetID == "" {
+		targets, err := listPageTargets(browser)
+		if err != nil {
+			return errorResponse(req.ID, fmt.Errorf("close-tab: %w", err))
+		}
+		if params.Index < 0 || params.Index >= len(targets) {
+			return errorResponse(req.ID, fmt.Errorf("close-tab: index %d out of range", params.Index))
+		}
+		targetID = string(targets[params.Index].TargetID)
+	}
+
+	ok, err := (proto.TargetCloseTarget{TargetID: proto.TargetTargetID(targetID)}).Call(browser)
+	if err != nil {
+		if cfg.Desktop {
+			if _, attachErr := (proto.TargetAttachToTarget{TargetID: proto.TargetTargetID(targetID), Flatten: true}).Call(browser); attachErr == nil {
+				if ok, err := (proto.TargetCloseTarget{TargetID: proto.TargetTargetID(targetID)}).Call(browser); err == nil {
+					return successResponseWithRefs(req.ID, session, map[string]any{"target_id": targetID, "closed": ok})
+				}
+			}
+			if page, pageErr := browser.PageFromTarget(proto.TargetTargetID(targetID)); pageErr == nil {
+				if closeErr := page.Close(); closeErr == nil {
+					return successResponseWithRefs(req.ID, session, map[string]any{"target_id": targetID, "closed": true})
+				}
+			}
+		}
+		return errorResponse(req.ID, fmt.Errorf("close-tab: %w", err))
+	}
+	return successResponseWithRefs(req.ID, session, map[string]any{"target_id": targetID, "closed": ok})
 }
 
 type openParams struct {
@@ -402,6 +567,11 @@ func handleOpen(ctx context.Context, req protocol.Request, session *Session, cfg
 	}
 	if err := nav.WaitLoad(); err != nil {
 		return errorResponse(req.ID, fmt.Errorf("open: wait load: %w", err))
+	}
+	if cfg.Desktop {
+		if resp := bringPageToFront(req.ID, session); resp != nil {
+			return *resp
+		}
 	}
 	session.mu.Lock()
 	session.Refs = make(map[string]snapshot.Ref)
@@ -457,6 +627,11 @@ func handleClick(ctx context.Context, req protocol.Request, session *Session, cf
 	if err := el.Click(proto.InputMouseButtonLeft, 1); err != nil {
 		return errorResponse(req.ID, fmt.Errorf("click: %w", err))
 	}
+	if cfg.Desktop {
+		if resp := bringPageToFront(req.ID, session); resp != nil {
+			return *resp
+		}
+	}
 	clearRefs(session)
 	return successResponseWithRefs(req.ID, session, map[string]any{"target": params.Target})
 }
@@ -473,6 +648,11 @@ func handleFill(ctx context.Context, req protocol.Request, session *Session, cfg
 	if err := el.Input(params.Text); err != nil {
 		return errorResponse(req.ID, fmt.Errorf("fill: %w", err))
 	}
+	if cfg.Desktop {
+		if resp := bringPageToFront(req.ID, session); resp != nil {
+			return *resp
+		}
+	}
 	clearRefs(session)
 	return successResponseWithRefs(req.ID, session, map[string]any{"target": params.Target})
 }
@@ -488,6 +668,11 @@ func handleType(ctx context.Context, req protocol.Request, session *Session, cfg
 	}
 	if err := el.Input(params.Text); err != nil {
 		return errorResponse(req.ID, fmt.Errorf("type: %w", err))
+	}
+	if cfg.Desktop {
+		if resp := bringPageToFront(req.ID, session); resp != nil {
+			return *resp
+		}
 	}
 	clearRefs(session)
 	return successResponseWithRefs(req.ID, session, map[string]any{"target": params.Target})
@@ -512,6 +697,11 @@ func handlePress(ctx context.Context, req protocol.Request, session *Session, cf
 	if err := page.Keyboard.Press(key); err != nil {
 		return errorResponse(req.ID, fmt.Errorf("press: %w", err))
 	}
+	if cfg.Desktop {
+		if resp := bringPageToFront(req.ID, session); resp != nil {
+			return *resp
+		}
+	}
 	clearRefs(session)
 	return successResponseWithRefs(req.ID, session, map[string]any{"key": params.Key})
 }
@@ -534,12 +724,38 @@ func handleGet(ctx context.Context, req protocol.Request, session *Session, cfg 
 	case "url":
 		info, err := page.Info()
 		if err != nil {
+			if cfg.Desktop {
+				if url, ok := fallbackTargetURL(page, session); ok {
+					value = url
+					break
+				}
+				if url, ok := fallbackDevToolsURL(); ok {
+					value = url
+					break
+				}
+			}
 			return errorResponse(req.ID, fmt.Errorf("get url: %w", err))
+		}
+		if cfg.Desktop && (info.URL == "" || !isUserFacingURL(info.URL)) {
+			if url, ok := fallbackTargetURL(page, session); ok {
+				value = url
+				break
+			}
+			if url, ok := fallbackDevToolsURL(); ok {
+				value = url
+				break
+			}
 		}
 		value = info.URL
 	case "title":
 		title, err := page.Eval("() => document.title")
 		if err != nil {
+			if cfg.Desktop {
+				if titleValue, ok := fallbackTargetTitle(page, session); ok {
+					value = titleValue
+					break
+				}
+			}
 			return errorResponse(req.ID, fmt.Errorf("get title: %w", err))
 		}
 		if title != nil {
@@ -600,6 +816,200 @@ func handleEvaluate(ctx context.Context, req protocol.Request, session *Session,
 		return successResponseWithRefs(req.ID, session, map[string]any{"result": nil})
 	}
 	return successResponseWithRefs(req.ID, session, map[string]any{"result": res.Value.Val()})
+}
+
+func handleBringToFront(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	if resp := bringPageToFront(req.ID, session); resp != nil {
+		return *resp
+	}
+	return successResponseWithRefs(req.ID, session, map[string]any{"focused": true})
+}
+
+func bringPageToFront(requestID string, session *Session) *protocol.Response {
+	if session == nil {
+		resp := errorResponse(requestID, errors.New("bring-to-front: missing session"))
+		return &resp
+	}
+	session.mu.Lock()
+	page := session.Page
+	session.mu.Unlock()
+	if page == nil {
+		resp := errorResponse(requestID, errors.New("bring-to-front: no active page"))
+		return &resp
+	}
+	if _, err := page.Activate(); err != nil {
+		resp := errorResponse(requestID, fmt.Errorf("bring-to-front: activate: %w", err))
+		return &resp
+	}
+	if err := (proto.PageBringToFront{}).Call(page); err != nil {
+		resp := errorResponse(requestID, fmt.Errorf("bring-to-front: %w", err))
+		return &resp
+	}
+	return nil
+}
+
+func fallbackTargetURL(page *rod.Page, session *Session) (string, bool) {
+	info := bestTargetInfo(page, session)
+	if info == nil || info.URL == "" {
+		return "", false
+	}
+	return info.URL, true
+}
+
+func fallbackTargetTitle(page *rod.Page, session *Session) (string, bool) {
+	info := bestTargetInfo(page, session)
+	if info == nil || info.Title == "" {
+		return "", false
+	}
+	return info.Title, true
+}
+
+func bestTargetInfo(page *rod.Page, session *Session) *proto.TargetTargetInfo {
+	if page == nil || session == nil {
+		return nil
+	}
+	browser := page.Browser()
+	if browser == nil {
+		return nil
+	}
+	return bestTargetInfoFromBrowser(browser)
+}
+
+func bestTargetInfoFromBrowser(browser *rod.Browser) *proto.TargetTargetInfo {
+	if browser == nil {
+		return nil
+	}
+	targets, err := listPageTargets(browser)
+	if err != nil || len(targets) == 0 {
+		return nil
+	}
+	var best *proto.TargetTargetInfo
+	bestScore := -1
+	for _, info := range targets {
+		score := 0
+		if info.Attached {
+			score += 2
+		}
+		if info.URL != "" {
+			score++
+		}
+		if isUserFacingURL(info.URL) {
+			score += 3
+		}
+		if score > bestScore {
+			bestScore = score
+			best = info
+		}
+	}
+	return best
+}
+
+func isUserFacingURL(url string) bool {
+	if url == "" {
+		return false
+	}
+	for _, prefix := range []string{
+		"chrome://",
+		"about:",
+		"devtools://",
+		"edge://",
+	} {
+		if strings.HasPrefix(url, prefix) {
+			return false
+		}
+	}
+	return true
+}
+
+type devtoolsTarget struct {
+	Type  string `json:"type"`
+	URL   string `json:"url"`
+	Title string `json:"title"`
+}
+
+func fallbackDevToolsURL() (string, bool) {
+	targets, err := devtoolsTargets()
+	if err != nil || len(targets) == 0 {
+		return "", false
+	}
+	var best *devtoolsTarget
+	bestScore := -1
+	for _, info := range targets {
+		if info.Type != "page" && info.Type != "app" {
+			continue
+		}
+		score := 0
+		if info.URL != "" {
+			score++
+		}
+		if isUserFacingURL(info.URL) {
+			score += 3
+		}
+		if score > bestScore {
+			bestScore = score
+			best = &info
+		}
+	}
+	if best == nil || best.URL == "" {
+		return "", false
+	}
+	return best.URL, true
+}
+
+func devtoolsTargets() ([]devtoolsTarget, error) {
+	client := &http.Client{Timeout: 2 * time.Second}
+	hosts := []string{"127.0.0.1", "localhost"}
+	if isWSL() {
+		if data, err := os.ReadFile("/etc/resolv.conf"); err == nil {
+			for _, line := range strings.Split(string(data), "\n") {
+				if strings.HasPrefix(line, "nameserver") {
+					parts := strings.Fields(line)
+					if len(parts) >= 2 {
+						hosts = append([]string{parts[1]}, hosts...)
+					}
+					break
+				}
+			}
+		}
+	}
+	var lastErr error
+	for _, host := range hosts {
+		resp, err := client.Get(fmt.Sprintf("http://%s:9222/json/list", host))
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		body, readErr := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			lastErr = fmt.Errorf("devtools list: status %d", resp.StatusCode)
+			continue
+		}
+		if readErr != nil {
+			lastErr = readErr
+			continue
+		}
+		var targets []devtoolsTarget
+		if err := json.Unmarshal(body, &targets); err != nil {
+			lastErr = err
+			continue
+		}
+		return targets, nil
+	}
+	if lastErr == nil {
+		lastErr = errors.New("devtools list: no hosts reachable")
+	}
+	return nil, lastErr
+}
+
+func isWSL() bool {
+	if runtime.GOOS == "windows" {
+		return false
+	}
+	if data, err := os.ReadFile("/proc/version"); err == nil {
+		return strings.Contains(strings.ToLower(string(data)), "microsoft")
+	}
+	return false
 }
 
 func handleWait(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
@@ -706,6 +1116,22 @@ func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, e
 	if session.Page != nil {
 		page := session.Page
 		session.mu.Unlock()
+		if cfg.Desktop {
+			if info, err := page.Timeout(500 * time.Millisecond).Info(); err == nil && info != nil {
+				if !isUserFacingURL(info.URL) {
+					if browser := page.Browser(); browser != nil {
+						if best := bestTargetInfoFromBrowser(browser); best != nil && best.TargetID != "" {
+							if newPage, err := browser.PageFromTarget(best.TargetID); err == nil {
+								session.mu.Lock()
+								session.Page = newPage
+								session.mu.Unlock()
+								return newPage, nil
+							}
+						}
+					}
+				}
+			}
+		}
 		return page, nil
 	}
 	session.mu.Unlock()
@@ -713,6 +1139,17 @@ func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, e
 	browser, err := ensureBrowser(ctx, session, cfg)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.Desktop {
+		if info := bestTargetInfoFromBrowser(browser); info != nil && info.TargetID != "" {
+			page, err := browser.PageFromTarget(info.TargetID)
+			if err == nil {
+				session.mu.Lock()
+				session.Page = page
+				session.mu.Unlock()
+				return page, nil
+			}
+		}
 	}
 	page, err := browser.Page(proto.TargetCreateTarget{URL: "about:blank"})
 	if err != nil {
@@ -730,11 +1167,18 @@ func ensureBrowser(ctx context.Context, session *Session, cfg Config) (*rod.Brow
 	if session.Browser != nil {
 		browser := session.Browser
 		session.mu.Unlock()
-		return browser, nil
+		if _, err := browser.Timeout(2 * time.Second).Version(); err == nil {
+			return browser, nil
+		}
+		session.mu.Lock()
+		session.Browser = nil
+		session.Page = nil
+		session.mu.Unlock()
 	}
 	session.mu.Unlock()
 
 	if cfg.Desktop {
+		_ = os.Setenv("RODERIK_DESKTOP_START_URL", "https://example.com/roderik-sync")
 		result, err := desktop.AttachToWindowsChrome(ctx, desktop.AttachConfig{
 			ProfileDir:        cfg.Profile,
 			ProfileTitle:      pickProfileTitle(cfg.ProfileTitle, cfg.Profile),
@@ -864,6 +1308,21 @@ func waitForLoad(page *rod.Page, mode string) error {
 	default:
 		return fmt.Errorf("wait load: unsupported mode %q", mode)
 	}
+}
+
+func listPageTargets(browser *rod.Browser) ([]*proto.TargetTargetInfo, error) {
+	res, err := proto.TargetGetTargets{}.Call(browser)
+	if err != nil {
+		return nil, err
+	}
+	targets := make([]*proto.TargetTargetInfo, 0, len(res.TargetInfos))
+	for _, info := range res.TargetInfos {
+		if info.Type != proto.TargetTargetInfoTypePage && info.Type != "app" {
+			continue
+		}
+		targets = append(targets, info)
+	}
+	return targets, nil
 }
 
 func waitForFn(page *rod.Page, fn string, timeout time.Duration) error {

@@ -5,7 +5,7 @@ package client
 import "testing"
 
 func TestBuildDaemonCommandSetsProcessGroup(t *testing.T) {
-	cmd, err := buildDaemonCommand("roderik", "demo", false)
+	cmd, err := buildDaemonCommand("roderik", "demo", false, Config{})
 	if err != nil {
 		t.Fatalf("build daemon command: %v", err)
 	}

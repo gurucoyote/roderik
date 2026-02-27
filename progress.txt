@@ -60,3 +60,8 @@
 2026-02-24: Closed roderik-7ic after adding iframe AX tree snapshot merge + tests.
 2026-02-24: Closed roderik-7mp after logging agent-daemon profile usage.
 2026-02-24: Added learnings.txt with snapshot fallback + profile logging takeaways.
+2026-02-27: Created tickets roderik-az2 (Windows sync investigation), roderik-x1v (bring-to-front + DevToolsActivePort discovery), roderik-y61 (deterministic port + PID); wired deps; claimed roderik-x1v.
+2026-02-27: Started roderik-x1v; added bring-to-front agent command wiring and DevToolsActivePort discovery in Windows desktop attach; updated agent-client spec + skill doc.
+2026-02-27: Added UX focus handling (auto bring-to-front after interactions + use/open/press) and documented in currentinvestigation.
+2026-02-27: Closed roderik-x1v after bring-to-front command + DevToolsActivePort discovery + UX focus handling; cache-and-test.sh passes.
+2026-02-27: Claimed roderik-az2 to continue Windows daemon/client sync investigation.
