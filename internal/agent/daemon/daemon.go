@@ -105,7 +105,19 @@ func runWithServer(ctx context.Context, cfg Config, server *Server) error {
 	if err != nil {
 		return err
 	}
-	defer cleanup()
+	pidPath, err := PidPath(session)
+	if err != nil {
+		cleanup()
+		return err
+	}
+	if err := writePIDFile(pidPath); err != nil {
+		cleanup()
+		return err
+	}
+	defer func() {
+		cleanup()
+		_ = os.RemoveAll(pidPath)
+	}()
 
 	log.Printf("[AGENT] daemon listening session=%q", session)
 
@@ -198,6 +210,17 @@ func SocketPath(session string) (string, error) {
 	return filepath.Join(socketDir, session+".sock"), nil
 }
 
+func PidPath(session string) (string, error) {
+	if err := ValidateSessionName(session); err != nil {
+		return "", err
+	}
+	socketDir, err := SocketDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(socketDir, session+".pid"), nil
+}
+
 func listen(session, socketDir string) (net.Listener, func(), error) {
 	if runtime.GOOS == "windows" {
 		return listenTCP(session, socketDir)
@@ -232,8 +255,15 @@ func listenTCP(session, socketDir string) (net.Listener, func(), error) {
 			}
 		}
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	port, err := PortForSession(session)
 	if err != nil {
+		return nil, nil, err
+	}
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		if errors.Is(err, syscall.EADDRINUSE) {
+			return nil, nil, fmt.Errorf("session %q already running on port %d: %w", session, port, ErrSessionAlreadyRunning)
+		}
 		return nil, nil, fmt.Errorf("listen tcp: %w", err)
 	}
 
@@ -254,6 +284,28 @@ func listenTCP(session, socketDir string) (net.Listener, func(), error) {
 	}
 
 	return ln, cleanup, nil
+}
+
+func PortForSession(session string) (int, error) {
+	if err := ValidateSessionName(session); err != nil {
+		return 0, err
+	}
+	return portForSession(session), nil
+}
+
+func portForSession(session string) int {
+	hash := 0
+	for i := 0; i < len(session); i++ {
+		hash = (hash << 5) - hash + int(session[i])
+	}
+	if hash < 0 {
+		hash = -hash
+	}
+	return 49152 + (hash % 16383)
+}
+
+func writePIDFile(path string) error {
+	return os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())), 0o644)
 }
 
 func handleConn(ctx context.Context, conn net.Conn, session *Session, cfg Config, server *Server) error {

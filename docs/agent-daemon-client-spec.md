@@ -46,7 +46,7 @@ roderik agent-client <command> [args...]
 
 ### Transport
 - Unix/macOS/Linux: Unix domain socket per session at `~/.roderik/agent/<session>.sock`.
-- Windows: localhost TCP port per session, with `~/.roderik/agent/<session>.port` as the discovery file.
+- Windows: deterministic localhost TCP port per session (hashed from session name), with `~/.roderik/agent/<session>.port` as the discovery file and `~/.roderik/agent/<session>.pid` for process liveness.
 
 ### Session Naming
 - Sessions must match `^[a-zA-Z0-9_-]+$`.

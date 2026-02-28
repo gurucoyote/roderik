@@ -76,3 +76,9 @@ Open questions to ask the user:
 - Agent-daemon now derives the desktop profile directory from the session when `--profile` is omitted (e.g., `Roderik-<session>`, with `Roderik` for the default session). This should make session reuse deterministically reconnect to the same profile.
 - Desktop attach is now profile-aware: it reads `DevToolsActivePort` only from the expected user-data-dir for the configured profile and skips attaching to arbitrary 9222 endpoints when a profile is set. If not found, it launches Chrome with that profile.
 - Agent-daemon forces tabbed Chrome for desktop launches by default (sets `RODERIK_DESKTOP_TABBED=1` unless already set), relying on bring-to-front to keep the active tab visible.
+
+2026-02-28 – Windows daemon robustness (roderik-y61):
+
+- Switched Windows daemon listen port to a deterministic hash derived from session name; the port is still written to `<session>.port` for client discovery.
+- Added `<session>.pid` creation on daemon startup and cleanup on shutdown.
+- Client now falls back to deterministic port if the port file is missing.

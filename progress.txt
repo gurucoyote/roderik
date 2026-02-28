@@ -69,3 +69,6 @@
 2026-02-27: Started roderik-w2o; default desktop profile derived from session, profile-aware DevToolsActivePort, tabbed default; documented in spec/skill/currentinvestigation.
 2026-02-27: Closed roderik-w2o/roderik-phx/roderik-y7t after session-derived profile, profile-aware DevToolsActivePort attach, and tabbed default for daemon launches; documented changes.
 2026-02-28: Closed roderik-az2 after session-derived profiles, profile-aware DevToolsActivePort attach, tabbed default for daemon launches, and passing cache-and-test.sh.
+2026-02-28: Started roderik-y61; added deterministic Windows session port + pid file + client fallback; documented in spec and currentinvestigation.
+2026-02-28: Closed roderik-y61 after deterministic Windows port + pid file + client fallback; cache-and-test.sh passes.
+2026-02-28: Closed roderik-5lr (already addressed earlier).

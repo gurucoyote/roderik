@@ -96,12 +96,17 @@ func dial(session string, timeout time.Duration) (net.Conn, error) {
 			return nil, err
 		}
 		portBytes, err := os.ReadFile(portFile)
-		if err != nil {
-			return nil, err
-		}
-		port, err := strconv.Atoi(strings.TrimSpace(string(portBytes)))
-		if err != nil {
-			return nil, fmt.Errorf("parse port file: %w", err)
+		var port int
+		if err == nil {
+			port, err = strconv.Atoi(strings.TrimSpace(string(portBytes)))
+			if err != nil {
+				return nil, fmt.Errorf("parse port file: %w", err)
+			}
+		} else {
+			port, err = daemon.PortForSession(session)
+			if err != nil {
+				return nil, err
+			}
 		}
 		addr := fmt.Sprintf("127.0.0.1:%d", port)
 		return net.DialTimeout("tcp", addr, timeout)

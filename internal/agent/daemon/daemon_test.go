@@ -105,3 +105,20 @@ func TestIsProfileLockError(t *testing.T) {
 		}
 	}
 }
+
+func TestPortForSession(t *testing.T) {
+	portA, err := PortForSession("demo")
+	if err != nil {
+		t.Fatalf("port for session: %v", err)
+	}
+	portB, err := PortForSession("demo")
+	if err != nil {
+		t.Fatalf("port for session repeat: %v", err)
+	}
+	if portA != portB {
+		t.Fatalf("expected deterministic port, got %d vs %d", portA, portB)
+	}
+	if portA < 49152 || portA > 65535 {
+		t.Fatalf("port out of range: %d", portA)
+	}
+}
