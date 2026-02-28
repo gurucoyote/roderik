@@ -9,8 +9,8 @@ allowed-tools: Bash(./roderik agent-client:*), Bash(./roderik agent-daemon:*)
 ## Core Workflow
 
 1. **Start daemon** (or let the client autostart it): `./roderik agent-daemon`
-   - Windows desktop attach: `./roderik agent-daemon --desktop --profile <dir> --profile-title "Friendly Title"` (defaults to `Roderik` when omitted)
-   - To share an existing Windows Chrome window, first launch Chrome with `--remote-debugging-port=9222` and then run the daemon; it will attach without spawning a new window when the DevTools port is already live.
+   - Windows desktop attach: `./roderik agent-daemon --desktop --profile <dir> --profile-title "Friendly Title"` (defaults to `Roderik-<session>`; `Roderik` for the default session)
+   - To share an existing Windows Chrome window, start Chrome with the same profile directory and `--remote-debugging-port=9222` so the daemon can read the profile’s `DevToolsActivePort` and attach without spawning a new window.
 2. **Open URL**: `./roderik agent-client open <url>`
 3. **Snapshot for refs**: `./roderik agent-client snapshot -i`
    - If you see `[agent] refs are invalid`, re-run `snapshot` before using `@e*` refs.

@@ -52,3 +52,27 @@ Possible mirroring ideas: deterministic port per session (less race-prone), PID 
 2026-02-27 – UX focus pass:
 
 - Added a daemon-side `bring-to-front` action and now reassert focus after `open`, `click`, `fill`, `type`, `press`, and `use` when `--desktop` is active. This mirrors agent-browser’s explicit focus command while making it automatic for common interactions (`internal/agent/daemon/daemon.go`).
+
+2026-02-27 – Additional Windows attach observations (roderik-az2):
+
+- `AttachToWindowsChrome` always tries `DevToolsActivePort` first, scanning default Chrome user-data roots. This ignores the configured `ProfileDir`/`ProfileTitle`, so if *any* Chrome instance with DevToolsActivePort exists, we attach to it and skip launching our own. That can easily bind the daemon to a different user profile/window than the one the user is watching.
+- The fallback poll (`http://<host>:9222/json/version`) similarly attaches to whatever Chrome is listening on 9222, with no correlation to the configured profile or the daemon’s intended instance.
+- When no existing DevTools endpoint is found, the daemon launches Chrome with `--app=<RODERIK_DESKTOP_START_URL>` unless `RODERIK_DESKTOP_TABBED` is set. For agent-daemon we set `RODERIK_DESKTOP_START_URL` to `https://example.com/roderik-sync`, so the default behavior is to open a standalone app window (not a tabbed Chrome window). If the user is looking at a normal Chrome window, this can look like a “hidden” or separate window the daemon controls.
+- Page selection heuristics (`pickBestTargetPage` / `bestTargetInfoFromBrowser`) only score by `attached`, `URL`, and `isUserFacingURL`, and don’t check which tab or window is frontmost. If multiple tabs/windows are open, we can end up focusing a background tab that still qualifies as “user-facing.” Bringing that page to front might surface a different window than the one the user intended.
+
+Open questions to ask the user:
+- Are there other Chrome instances running with `--remote-debugging-port` enabled when the daemon starts? If so, which profile/window should the daemon prefer?
+- Are you running the daemon with a `--profile` value? If yes, does that profile map to the Chrome window you expect to sync with?
+- Is `RODERIK_DESKTOP_TABBED` set in your environment? If not, are you expecting a normal tabbed Chrome window rather than an app-style window?
+
+2026-02-27 – User feedback (roderik-az2):
+
+- User is OK with tabbed Chrome windows as long as we can bring the active working tab to the front reliably.
+- Multiple daemon instances will run concurrently, so profile-based attach (tying daemon to a profile) is preferred.
+- Unsure whether `--profile` is being used today because daemon is typically auto-started by the client.
+
+2026-02-27 – Follow-up implementation notes (roderik-az2):
+
+- Agent-daemon now derives the desktop profile directory from the session when `--profile` is omitted (e.g., `Roderik-<session>`, with `Roderik` for the default session). This should make session reuse deterministically reconnect to the same profile.
+- Desktop attach is now profile-aware: it reads `DevToolsActivePort` only from the expected user-data-dir for the configured profile and skips attaching to arbitrary 9222 endpoints when a profile is set. If not found, it launches Chrome with that profile.
+- Agent-daemon forces tabbed Chrome for desktop launches by default (sets `RODERIK_DESKTOP_TABBED=1` unless already set), relying on bring-to-front to keep the active tab visible.

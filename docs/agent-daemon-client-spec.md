@@ -28,9 +28,9 @@ roderik agent-daemon [flags]
 - Listens on a local socket/port.
 - Manages ref caches and session state.
 - `--desktop` attaches to a Windows desktop Chrome instance instead of launching headless.
-- `--profile` selects the Windows Chrome profile directory (defaults to `Roderik`).
+- `--profile` selects the Windows Chrome profile directory (defaults to `Roderik-<session>`; `Roderik` for the default session).
 - `--profile-title` overrides the friendly profile title (best effort).
-- When `--desktop` is set, the daemon first tries to attach to an already-running Chrome DevTools endpoint (port `9222`) so a human-launched window can be shared; if none is found it launches Chrome.
+- When `--desktop` is set, the daemon first tries to attach to an already-running Chrome DevTools endpoint for the selected profile (via `DevToolsActivePort`); if none is found it launches Chrome. If no profile is set, it may also probe an existing `9222` endpoint.
 
 ### Client
 ```
@@ -40,7 +40,7 @@ roderik agent-client <command> [args...]
 - `--json` prints raw response data.
 - `--session` selects the session name.
 - Auto-starts the daemon if it is not already running, launching it detached so it survives the client exit.
-- `--desktop`, `--profile`, and `--profile-title` are forwarded when auto-starting the daemon.
+- `--desktop`, `--profile`, and `--profile-title` are forwarded when auto-starting the daemon; if `--profile` is omitted, the daemon derives it from the session name.
 
 ## Transport & Protocol
 

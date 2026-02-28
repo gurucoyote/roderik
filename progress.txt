@@ -65,3 +65,7 @@
 2026-02-27: Added UX focus handling (auto bring-to-front after interactions + use/open/press) and documented in currentinvestigation.
 2026-02-27: Closed roderik-x1v after bring-to-front command + DevToolsActivePort discovery + UX focus handling; cache-and-test.sh passes.
 2026-02-27: Claimed roderik-az2 to continue Windows daemon/client sync investigation.
+2026-02-27: Investigated Windows attach flow; noted DevToolsActivePort ignores profile, default app-mode launch, and page selection may pick background tabs; logged questions in currentinvestigation.
+2026-02-27: Started roderik-w2o; default desktop profile derived from session, profile-aware DevToolsActivePort, tabbed default; documented in spec/skill/currentinvestigation.
+2026-02-27: Closed roderik-w2o/roderik-phx/roderik-y7t after session-derived profile, profile-aware DevToolsActivePort attach, and tabbed default for daemon launches; documented changes.
+2026-02-28: Closed roderik-az2 after session-derived profiles, profile-aware DevToolsActivePort attach, tabbed default for daemon launches, and passing cache-and-test.sh.

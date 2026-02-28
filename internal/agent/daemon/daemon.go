@@ -40,7 +40,7 @@ const (
 var sessionNameRe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 var (
-	ErrInvalidSessionName   = errors.New("invalid session name")
+	ErrInvalidSessionName    = errors.New("invalid session name")
 	ErrSessionAlreadyRunning = errors.New("session already running")
 )
 
@@ -91,6 +91,7 @@ func runWithServer(ctx context.Context, cfg Config, server *Server) error {
 	if err := ValidateSessionName(session); err != nil {
 		return err
 	}
+	cfg.Session = session
 
 	socketDir, err := SocketDir()
 	if err != nil {
@@ -1179,10 +1180,14 @@ func ensureBrowser(ctx context.Context, session *Session, cfg Config) (*rod.Brow
 
 	if cfg.Desktop {
 		_ = os.Setenv("RODERIK_DESKTOP_START_URL", "https://example.com/roderik-sync")
+		if os.Getenv("RODERIK_DESKTOP_TABBED") == "" {
+			_ = os.Setenv("RODERIK_DESKTOP_TABBED", "1")
+		}
+		profileDir := effectiveDesktopProfile(cfg)
 		result, err := desktop.AttachToWindowsChrome(ctx, desktop.AttachConfig{
-			ProfileDir:        cfg.Profile,
-			ProfileTitle:      pickProfileTitle(cfg.ProfileTitle, cfg.Profile),
-			ApplyProfileTitle: shouldApplyProfileTitle(cfg.ProfileTitle, cfg.Profile),
+			ProfileDir:        profileDir,
+			ProfileTitle:      pickProfileTitle(cfg.ProfileTitle, profileDir),
+			ApplyProfileTitle: shouldApplyProfileTitle(cfg.ProfileTitle, profileDir),
 			Logf: func(format string, args ...interface{}) {
 				log.Printf("[AGENT] "+format, args...)
 			},
@@ -1245,6 +1250,18 @@ func ensureBrowser(ctx context.Context, session *Session, cfg Config) (*rod.Brow
 	session.Browser = browser
 	session.mu.Unlock()
 	return browser, nil
+}
+
+func effectiveDesktopProfile(cfg Config) string {
+	profile := strings.TrimSpace(cfg.Profile)
+	if profile != "" {
+		return profile
+	}
+	session := strings.TrimSpace(cfg.Session)
+	if session == "" || session == defaultSessionName {
+		return desktop.DefaultProfileDir
+	}
+	return fmt.Sprintf("%s-%s", desktop.DefaultProfileDir, session)
 }
 
 func isProfileLockError(err error) bool {

@@ -42,24 +42,9 @@ func AttachToWindowsChrome(ctx context.Context, cfg AttachConfig) (AttachResult,
 		logf = func(string, ...interface{}) {}
 	}
 
-	if wsURL, hostUsed, ok := devToolsFromActivePort(logf); ok {
-		logf("found DevToolsActivePort; attaching without launching\n")
-		return attachViaWebSocket(logf, wsURL, hostUsed)
-	}
-
-	wsURL, hostUsed, err := pollWebSocketURL(ctx, logf, pollConfig{
-		MaxAttempts: 2,
-		Pause:       150 * time.Millisecond,
-	})
-	if err == nil {
-		logf("found existing Chrome DevTools endpoint; attaching without launching\n")
-		return attachViaWebSocket(logf, wsURL, hostUsed)
-	}
-	logf("no existing Chrome DevTools endpoint detected; launching Chrome\n")
-
-	winChrome, err := FindChromeOnWindows()
-	if err != nil {
-		return AttachResult{}, err
+	profileDirName := strings.TrimSpace(cfg.ProfileDir)
+	if profileDirName == "" {
+		profileDirName = DefaultProfileDir
 	}
 
 	userDataRoot, err := ResolveWindowsUserDataRoot(logf)
@@ -67,12 +52,30 @@ func AttachToWindowsChrome(ctx context.Context, cfg AttachConfig) (AttachResult,
 		return AttachResult{}, err
 	}
 
-	profileDirName := strings.TrimSpace(cfg.ProfileDir)
-	if profileDirName == "" {
-		profileDirName = DefaultProfileDir
-	}
 	userDataDir := userDataRoot + `\` + profileDirName
 	logf("using Windows user-data-dir = %s\n", userDataDir)
+
+	if wsURL, hostUsed, ok := devToolsFromActivePortForProfile(logf, userDataDir); ok {
+		logf("found DevToolsActivePort for profile; attaching without launching\n")
+		return attachViaWebSocket(logf, wsURL, hostUsed)
+	}
+
+	if strings.TrimSpace(cfg.ProfileDir) == "" {
+		wsURL, hostUsed, err := pollWebSocketURL(ctx, logf, pollConfig{
+			MaxAttempts: 2,
+			Pause:       150 * time.Millisecond,
+		})
+		if err == nil {
+			logf("found existing Chrome DevTools endpoint; attaching without launching\n")
+			return attachViaWebSocket(logf, wsURL, hostUsed)
+		}
+	}
+	logf("no existing Chrome DevTools endpoint detected; launching Chrome\n")
+
+	winChrome, err := FindChromeOnWindows()
+	if err != nil {
+		return AttachResult{}, err
+	}
 
 	if cfg.ApplyProfileTitle && strings.TrimSpace(cfg.ProfileTitle) != "" {
 		if err := EnsureProfileTitle(logf, userDataRoot, profileDirName, cfg.ProfileTitle); err != nil {
@@ -104,7 +107,7 @@ func AttachToWindowsChrome(ctx context.Context, cfg AttachConfig) (AttachResult,
 		return AttachResult{}, fmt.Errorf("failed to start Windows Chrome: %w", err)
 	}
 
-	wsURL, hostUsed, err = pollWebSocketURL(ctx, logf, pollConfig{})
+	wsURL, hostUsed, err := pollWebSocketURL(ctx, logf, pollConfig{})
 	if err != nil {
 		return AttachResult{}, err
 	}
@@ -219,6 +222,24 @@ func devToolsFromActivePort(logf func(string, ...interface{})) (string, string, 
 				return wsURL, hostUsed, true
 			}
 		}
+	}
+	return "", "", false
+}
+
+func devToolsFromActivePortForProfile(logf func(string, ...interface{}), userDataDirWin string) (string, string, bool) {
+	port, wsPath, ok := readDevToolsActivePort(userDataDirWin)
+	if !ok {
+		return "", "", false
+	}
+	wsURL, hostUsed, err := probeDevToolsPort(logf, port)
+	if err != nil || hostUsed == "" {
+		return "", "", false
+	}
+	if wsPath != "" {
+		return buildDevToolsWSURL(hostUsed, port, wsPath), hostUsed, true
+	}
+	if wsURL != "" {
+		return wsURL, hostUsed, true
 	}
 	return "", "", false
 }
