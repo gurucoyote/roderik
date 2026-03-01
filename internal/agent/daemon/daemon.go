@@ -55,6 +55,7 @@ type Config struct {
 type Session struct {
 	mu             sync.Mutex
 	initMu         sync.Mutex
+	opMu           sync.Mutex
 	Browser        *rod.Browser
 	Page           *rod.Page
 	Refs           map[string]snapshot.Ref
@@ -333,7 +334,9 @@ func handleConn(ctx context.Context, conn net.Conn, session *Session, cfg Config
 			continue
 		}
 
-		resp := dispatch(ctx, line, session, cfg, server)
+		resp := withSessionOpLock(session, func() protocol.Response {
+			return dispatch(ctx, line, session, cfg, server)
+		})
 		if err := protocol.EncodeResponse(writer, resp); err != nil {
 			return err
 		}
@@ -341,6 +344,15 @@ func handleConn(ctx context.Context, conn net.Conn, session *Session, cfg Config
 			return err
 		}
 	}
+}
+
+func withSessionOpLock(session *Session, fn func() protocol.Response) protocol.Response {
+	if session == nil {
+		return fn()
+	}
+	session.opMu.Lock()
+	defer session.opMu.Unlock()
+	return fn()
 }
 
 func readLine(reader *bufio.Reader) ([]byte, error) {

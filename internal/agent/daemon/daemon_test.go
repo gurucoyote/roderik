@@ -6,7 +6,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"roderik/internal/agent/protocol"
 )
@@ -120,5 +123,31 @@ func TestPortForSession(t *testing.T) {
 	}
 	if portA < 49152 || portA > 65535 {
 		t.Fatalf("port out of range: %d", portA)
+	}
+}
+
+func TestWithSessionOpLockSerializesCallbacks(t *testing.T) {
+	session := NewSession()
+	var active int32
+	var sawConcurrent int32
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = withSessionOpLock(session, func() protocol.Response {
+				if atomic.AddInt32(&active, 1) > 1 {
+					atomic.StoreInt32(&sawConcurrent, 1)
+				}
+				time.Sleep(5 * time.Millisecond)
+				atomic.AddInt32(&active, -1)
+				ok := true
+				return protocol.Response{Version: protocol.Version, ID: "r", Success: &ok}
+			})
+		}()
+	}
+	wg.Wait()
+	if atomic.LoadInt32(&sawConcurrent) != 0 {
+		t.Fatalf("expected serialized callbacks, observed overlap")
 	}
 }
