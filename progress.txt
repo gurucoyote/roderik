@@ -72,3 +72,4 @@
 2026-02-28: Started roderik-y61; added deterministic Windows session port + pid file + client fallback; documented in spec and currentinvestigation.
 2026-02-28: Closed roderik-y61 after deterministic Windows port + pid file + client fallback; cache-and-test.sh passes.
 2026-02-28: Closed roderik-5lr (already addressed earlier).
+2026-03-01: Closed roderik-ywo after adding agent-client sync command + daemon target matching + tests.
