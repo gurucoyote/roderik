@@ -70,6 +70,19 @@ func TestParseSync(t *testing.T) {
 	}
 }
 
+func TestParseCloseEmpty(t *testing.T) {
+	cmd, err := ParseCommand([]string{"close-empty"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "close-empty" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	if cmd.Params != nil {
+		t.Fatalf("unexpected params: %#v", cmd.Params)
+	}
+}
+
 func TestParseEvaluateAlias(t *testing.T) {
 	cmd, err := ParseCommand([]string{"run_js", "() => 1"})
 	if err != nil {

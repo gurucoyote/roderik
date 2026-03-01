@@ -36,6 +36,8 @@ func ParseCommand(args []string) (ParsedCommand, error) {
 		return parseSync(args[1:])
 	case "close-tab":
 		return parseCloseTab(args[1:])
+	case "close-empty":
+		return ParsedCommand{Action: "close-empty"}, nil
 	case "bring-to-front", "bringtofront":
 		return ParsedCommand{Action: "bring-to-front"}, nil
 	case "click":

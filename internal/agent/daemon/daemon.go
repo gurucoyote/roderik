@@ -390,6 +390,8 @@ func dispatch(ctx context.Context, line []byte, session *Session, cfg Config, se
 		return handleSync(ctx, req, session, cfg)
 	case "close-tab":
 		return handleCloseTab(ctx, req, session, cfg)
+	case "close-empty":
+		return handleCloseEmpty(ctx, req, session, cfg)
 	case "bring-to-front":
 		return handleBringToFront(ctx, req, session, cfg)
 	case "open":
@@ -639,6 +641,41 @@ func handleCloseTab(ctx context.Context, req protocol.Request, session *Session,
 		return errorResponse(req.ID, fmt.Errorf("close-tab: %w", err))
 	}
 	return successResponseWithRefs(req.ID, session, map[string]any{"target_id": targetID, "closed": ok})
+}
+
+func handleCloseEmpty(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	browser, err := ensureBrowser(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	targets, err := listPageTargets(browser)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("close-empty: %w", err))
+	}
+	closed := make([]string, 0)
+	for _, info := range targets {
+		if info == nil || info.TargetID == "" {
+			continue
+		}
+		if !isEmptyTabURL(info.URL) {
+			continue
+		}
+		targetID := info.TargetID
+		_, closeErr := (proto.TargetCloseTarget{TargetID: targetID}).Call(browser)
+		if closeErr != nil {
+			if page, pageErr := browser.PageFromTarget(targetID); pageErr == nil {
+				if err := page.Close(); err == nil {
+					closed = append(closed, string(targetID))
+				}
+			}
+			continue
+		}
+		closed = append(closed, string(targetID))
+	}
+	return successResponseWithRefs(req.ID, session, map[string]any{
+		"closed_count": len(closed),
+		"closed_ids":   closed,
+	})
 }
 
 type openParams struct {
@@ -1049,6 +1086,11 @@ func isUserFacingURL(url string) bool {
 		}
 	}
 	return true
+}
+
+func isEmptyTabURL(url string) bool {
+	value := strings.TrimSpace(strings.ToLower(url))
+	return value == "about:blank" || strings.HasPrefix(value, "chrome://newtab/")
 }
 
 func findMatchingTarget(targets []*proto.TargetTargetInfo, query string) *proto.TargetTargetInfo {
