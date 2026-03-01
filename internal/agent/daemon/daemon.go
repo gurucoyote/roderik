@@ -54,6 +54,7 @@ type Config struct {
 
 type Session struct {
 	mu             sync.Mutex
+	initMu         sync.Mutex
 	Browser        *rod.Browser
 	Page           *rod.Page
 	Refs           map[string]snapshot.Ref
@@ -385,6 +386,8 @@ func dispatch(ctx context.Context, line []byte, session *Session, cfg Config, se
 		return handlePages(ctx, req, session, cfg)
 	case "use":
 		return handleUse(ctx, req, session, cfg)
+	case "sync":
+		return handleSync(ctx, req, session, cfg)
 	case "close-tab":
 		return handleCloseTab(ctx, req, session, cfg)
 	case "bring-to-front":
@@ -491,6 +494,10 @@ type useParams struct {
 	Index    int    `json:"index"`
 }
 
+type syncParams struct {
+	Query string `json:"query"`
+}
+
 func handleUse(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
 	var params useParams
 	if err := json.Unmarshal(req.Params, &params); err != nil {
@@ -541,6 +548,47 @@ func handleUse(ctx context.Context, req protocol.Request, session *Session, cfg 
 		"target_id": targetID,
 		"title":     title,
 		"url":       url,
+	})
+}
+
+func handleSync(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	var params syncParams
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("sync params: %w", err))
+	}
+	query := strings.TrimSpace(params.Query)
+	if query == "" {
+		return errorResponse(req.ID, errors.New("sync: query required"))
+	}
+	browser, err := ensureBrowser(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	targets, err := listPageTargets(browser)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("sync: %w", err))
+	}
+	match := findMatchingTarget(targets, query)
+	if match == nil || match.TargetID == "" {
+		return errorResponse(req.ID, fmt.Errorf("sync: no target matched query %q", query))
+	}
+	page, err := browser.PageFromTarget(match.TargetID)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("sync: %w", err))
+	}
+	session.mu.Lock()
+	session.Page = page
+	session.mu.Unlock()
+	if cfg.Desktop {
+		if resp := bringPageToFront(req.ID, session); resp != nil {
+			return *resp
+		}
+	}
+	return successResponseWithRefs(req.ID, session, map[string]any{
+		"query":     query,
+		"target_id": string(match.TargetID),
+		"title":     match.Title,
+		"url":       match.URL,
 	})
 }
 
@@ -808,11 +856,26 @@ func handleGet(ctx context.Context, req protocol.Request, session *Session, cfg 
 					value = titleValue
 					break
 				}
+				if titleValue, ok := fallbackDevToolsTitle(); ok {
+					value = titleValue
+					break
+				}
 			}
 			return errorResponse(req.ID, fmt.Errorf("get title: %w", err))
 		}
-		if title != nil {
+		if title != nil && title.Value.String() != "" {
 			value = title.Value.String()
+			break
+		}
+		if cfg.Desktop {
+			if titleValue, ok := fallbackTargetTitle(page, session); ok {
+				value = titleValue
+				break
+			}
+			if titleValue, ok := fallbackDevToolsTitle(); ok {
+				value = titleValue
+				break
+			}
 		}
 	default:
 		return errorResponse(req.ID, fmt.Errorf("get: unsupported field %q", field))
@@ -890,12 +953,26 @@ func bringPageToFront(requestID string, session *Session) *protocol.Response {
 		resp := errorResponse(requestID, errors.New("bring-to-front: no active page"))
 		return &resp
 	}
-	if _, err := page.Activate(); err != nil {
-		resp := errorResponse(requestID, fmt.Errorf("bring-to-front: activate: %w", err))
-		return &resp
+	activateAndFront := func(p *rod.Page) error {
+		if _, err := p.Activate(); err != nil {
+			return err
+		}
+		return (proto.PageBringToFront{}).Call(p)
 	}
-	if err := (proto.PageBringToFront{}).Call(page); err != nil {
-		resp := errorResponse(requestID, fmt.Errorf("bring-to-front: %w", err))
+	if err := activateAndFront(page); err != nil {
+		if best := bestTargetInfo(page, session); best != nil && best.TargetID != "" {
+			if browser := page.Browser(); browser != nil {
+				if nextPage, pageErr := browser.PageFromTarget(best.TargetID); pageErr == nil {
+					session.mu.Lock()
+					session.Page = nextPage
+					session.mu.Unlock()
+					if retryErr := activateAndFront(nextPage); retryErr == nil {
+						return nil
+					}
+				}
+			}
+		}
+		resp := errorResponse(requestID, fmt.Errorf("bring-to-front: activate: %w", err))
 		return &resp
 	}
 	return nil
@@ -974,6 +1051,25 @@ func isUserFacingURL(url string) bool {
 	return true
 }
 
+func findMatchingTarget(targets []*proto.TargetTargetInfo, query string) *proto.TargetTargetInfo {
+	query = strings.ToLower(strings.TrimSpace(query))
+	if query == "" {
+		return nil
+	}
+	for _, info := range targets {
+		if info == nil {
+			continue
+		}
+		targetID := strings.ToLower(string(info.TargetID))
+		title := strings.ToLower(info.Title)
+		url := strings.ToLower(info.URL)
+		if strings.Contains(targetID, query) || strings.Contains(title, query) || strings.Contains(url, query) {
+			return info
+		}
+	}
+	return nil
+}
+
 type devtoolsTarget struct {
 	Type  string `json:"type"`
 	URL   string `json:"url"`
@@ -1007,6 +1103,35 @@ func fallbackDevToolsURL() (string, bool) {
 		return "", false
 	}
 	return best.URL, true
+}
+
+func fallbackDevToolsTitle() (string, bool) {
+	targets, err := devtoolsTargets()
+	if err != nil || len(targets) == 0 {
+		return "", false
+	}
+	var best *devtoolsTarget
+	bestScore := -1
+	for _, info := range targets {
+		if info.Type != "page" && info.Type != "app" {
+			continue
+		}
+		score := 0
+		if info.Title != "" {
+			score += 2
+		}
+		if isUserFacingURL(info.URL) {
+			score += 2
+		}
+		if score > bestScore {
+			bestScore = score
+			best = &info
+		}
+	}
+	if best == nil || best.Title == "" {
+		return "", false
+	}
+	return best.Title, true
 }
 
 func devtoolsTargets() ([]devtoolsTarget, error) {
@@ -1170,17 +1295,27 @@ func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, e
 		page := session.Page
 		session.mu.Unlock()
 		if cfg.Desktop {
-			if info, err := page.Timeout(500 * time.Millisecond).Info(); err == nil && info != nil {
-				if !isUserFacingURL(info.URL) {
-					if browser := page.Browser(); browser != nil {
-						if best := bestTargetInfoFromBrowser(browser); best != nil && best.TargetID != "" {
-							if newPage, err := browser.PageFromTarget(best.TargetID); err == nil {
-								session.mu.Lock()
-								session.Page = newPage
-								session.mu.Unlock()
-								return newPage, nil
-							}
+			if browser := page.Browser(); browser != nil {
+				retarget := func() (*rod.Page, bool) {
+					if best := bestTargetInfoFromBrowser(browser); best != nil && best.TargetID != "" {
+						if newPage, err := browser.PageFromTarget(best.TargetID); err == nil {
+							session.mu.Lock()
+							session.Page = newPage
+							session.mu.Unlock()
+							return newPage, true
 						}
+					}
+					return nil, false
+				}
+				if info, err := page.Timeout(500 * time.Millisecond).Info(); err == nil && info != nil {
+					if !isUserFacingURL(info.URL) {
+						if newPage, ok := retarget(); ok {
+							return newPage, nil
+						}
+					}
+				} else {
+					if newPage, ok := retarget(); ok {
+						return newPage, nil
 					}
 				}
 			}
@@ -1216,6 +1351,9 @@ func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, e
 }
 
 func ensureBrowser(ctx context.Context, session *Session, cfg Config) (*rod.Browser, error) {
+	session.initMu.Lock()
+	defer session.initMu.Unlock()
+
 	session.mu.Lock()
 	if session.Browser != nil {
 		browser := session.Browser

@@ -57,6 +57,19 @@ func TestParseContentAlias(t *testing.T) {
 	}
 }
 
+func TestParseSync(t *testing.T) {
+	cmd, err := ParseCommand([]string{"sync", "earth1"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "sync" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	if cmd.Params["query"] != "earth1" {
+		t.Fatalf("unexpected query: %#v", cmd.Params)
+	}
+}
+
 func TestParseEvaluateAlias(t *testing.T) {
 	cmd, err := ParseCommand([]string{"run_js", "() => 1"})
 	if err != nil {

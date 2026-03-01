@@ -32,6 +32,8 @@ func ParseCommand(args []string) (ParsedCommand, error) {
 		return ParsedCommand{Action: "pages"}, nil
 	case "use":
 		return parseUse(args[1:])
+	case "sync":
+		return parseSync(args[1:])
 	case "close-tab":
 		return parseCloseTab(args[1:])
 	case "bring-to-front", "bringtofront":
@@ -108,6 +110,17 @@ func parseUse(args []string) (ParsedCommand, error) {
 		return ParsedCommand{Action: "use", Params: map[string]any{"index": idx}}, nil
 	}
 	return ParsedCommand{Action: "use", Params: map[string]any{"target_id": target}}, nil
+}
+
+func parseSync(args []string) (ParsedCommand, error) {
+	if len(args) < 1 {
+		return ParsedCommand{}, fmt.Errorf("sync requires query")
+	}
+	query := strings.TrimSpace(args[0])
+	if query == "" {
+		return ParsedCommand{}, fmt.Errorf("sync requires query")
+	}
+	return ParsedCommand{Action: "sync", Params: map[string]any{"query": query}}, nil
 }
 
 func parseCloseTab(args []string) (ParsedCommand, error) {
