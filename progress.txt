@@ -74,3 +74,4 @@
 2026-02-28: Closed roderik-5lr (already addressed earlier).
 2026-03-01: Closed roderik-ywo after adding agent-client sync command + daemon target matching + tests.
 2026-03-01: Closed roderik-b63 after adding close-empty command for blank/newtab cleanup + tests.
+2026-03-01: Closed roderik-oee after adding per-session daemon operation serialization + regression test.
