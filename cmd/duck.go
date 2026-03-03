@@ -9,7 +9,8 @@ import (
 )
 
 var (
-	numResults int
+	numResults                int
+	newDuckSearchClientForCmd = func() client.SearchClient { return client.NewDuckDuckGoSearchClient() }
 	// DuckCmd queries DuckDuckGo for keyword search and prints formatted results.
 	DuckCmd = &cobra.Command{
 		Use:   "duck [flags] <search terms>",
@@ -51,19 +52,25 @@ func runDuck(cmd *cobra.Command, args []string) error {
 	return nil
 }
 func searchDuck(query string, num int) (string, error) {
-	ddg := client.NewDuckDuckGoSearchClient()
+	ddg := newDuckSearchClientForCmd()
 	res, err := ddg.SearchLimited(query, num)
 	if err != nil {
-		var code int
-		if _, scanErr := fmt.Sscanf(err.Error(), "%*[^0-9]%d", &code); scanErr == nil && code >= 200 && code < 300 {
-			// treat any 2xx status as success; proceed with empty results
-			res = nil
-		} else {
-			return "", err
+		return "", err
+	}
+	validResults := make([]client.Result, 0, len(res))
+	for _, result := range res {
+		if strings.TrimSpace(result.FormattedUrl) == "" &&
+			strings.TrimSpace(result.Title) == "" &&
+			strings.TrimSpace(result.Snippet) == "" {
+			continue
 		}
+		validResults = append(validResults, result)
+	}
+	if len(validResults) == 0 {
+		return fmt.Sprintf("duck search found no results for %q.", strings.TrimSpace(query)), nil
 	}
 	var sb strings.Builder
-	for i, r := range res {
+	for i, r := range validResults {
 		sb.WriteString(fmt.Sprintf("## RESULT %d\n", i+1))
 		sb.WriteString(fmt.Sprintf("url:     %s\n", r.FormattedUrl))
 		sb.WriteString(fmt.Sprintf("title:   %s\n", r.Title))

@@ -82,3 +82,43 @@ func TestSearchLimited_DetectsBotChallenge(t *testing.T) {
 		t.Fatal("expected a descriptive error message, got empty string")
 	}
 }
+
+func TestSearchLimited_DoesNotReturnBlankFallbackResult(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, `<html><body><div id="content">No result nodes</div></body></html>`)
+	}))
+	defer srv.Close()
+
+	client := NewDuckDuckGoSearchClient()
+	client.baseUrl = srv.URL
+	client.InitialDelay = 0
+
+	results, err := client.SearchLimited("anything", 1)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if len(results) != 0 {
+		t.Fatalf("expected 0 results, got %#v", results)
+	}
+}
+
+func TestSearchLimited_DetectsChallengeTextVariants(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, `<html><body><h1>Are you human?</h1><p>We detected automated traffic.</p></body></html>`)
+	}))
+	defer srv.Close()
+
+	client := NewDuckDuckGoSearchClient()
+	client.baseUrl = srv.URL
+	client.InitialDelay = 0
+
+	_, err := client.SearchLimited("anything", 1)
+	if err == nil {
+		t.Fatal("expected challenge error, got nil")
+	}
+	if !IsChallengeError(err) {
+		t.Fatalf("expected IsChallengeError=true, got %v", err)
+	}
+}

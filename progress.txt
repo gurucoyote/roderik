@@ -111,3 +111,5 @@
 2026-03-03: Implemented roderik-3ce: added MCP agent_help tool backed by canonical command capability registry, with tests for list/single/unknown behavior.
 2026-03-03: Implemented roderik-37p: added MCP agent_run tool with registry-only dispatch, backend-aware routing, and validation tests.
 2026-03-03: Implemented roderik-0mv: MCP now defaults to command-bus surface only (agent_help/agent_run/shutdown); legacy tool surface gated by RODERIK_MCP_ENABLE_LEGACY_TOOLS.
+2026-03-03: Created roderik-m1n to harden duck reliability in MCP agent_run path (blank result regression + explicit challenge/error handling).
+2026-03-03: Implemented roderik-m1n duck reliability hardening: filtered blank parser fallback entries, expanded challenge detection heuristics, removed silent 2xx error swallowing in cmd duck path, and added regression tests for blank/challenge/no-result behavior.

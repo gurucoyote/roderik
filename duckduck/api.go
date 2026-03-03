@@ -117,11 +117,17 @@ func (c *DuckDuckGoSearchClient) SearchLimited(query string, limit int) ([]Resul
 		if i > limit-1 && limit > 0 {
 			return
 		}
-		results = append(results, c.collectResult(s))
+		candidate := c.collectResult(s)
+		if isMeaningfulResult(candidate) {
+			results = append(results, candidate)
+		}
 	})
 	if limit > 0 && len(results) == 0 {
 		// fallback for simple HTML structures without wrapper elements
-		results = append(results, c.collectResult(doc.Selection))
+		candidate := c.collectResult(doc.Selection)
+		if isMeaningfulResult(candidate) {
+			results = append(results, candidate)
+		}
 	}
 	return results, nil
 }
@@ -185,6 +191,10 @@ func isChallengePage(doc *goquery.Document) bool {
 	if strings.Contains(text, "Unfortunately, bots use DuckDuckGo too.") {
 		return true
 	}
+	text = strings.ToLower(text)
+	if strings.Contains(text, "automated traffic") || strings.Contains(text, "are you human") {
+		return true
+	}
 	challengeDetected := false
 	doc.Find("script").EachWithBreak(func(_ int, s *goquery.Selection) bool {
 		if strings.Contains(s.Text(), "anomalyDetectionBlock") {
@@ -194,4 +204,17 @@ func isChallengePage(doc *goquery.Document) bool {
 		return true
 	})
 	return challengeDetected
+}
+
+func isMeaningfulResult(result Result) bool {
+	if strings.TrimSpace(result.FormattedUrl) != "" {
+		return true
+	}
+	if strings.TrimSpace(result.Title) != "" {
+		return true
+	}
+	if strings.TrimSpace(result.Snippet) != "" {
+		return true
+	}
+	return false
 }
