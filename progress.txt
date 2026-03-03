@@ -116,3 +116,4 @@
 2026-03-03: Created and claimed roderik-275 for capture_markdown rendered-content omission on JS pages; linked as blocker for roderik-p21.
 2026-03-03: roderik-275 partial fix landed locally: markdown converter now preserves StaticText under non-paragraph container roles; added regression test internal/markdown/ax_test.go; targeted tests + cache-and-test pass.
 2026-03-03: Closed roderik-275 after markdown AX StaticText container-parent fix + regression test; verified via agent workflow; commit ac52768.
+2026-03-03: Implemented roderik-eq7/roderik-xm1 by adding daemon capture-screenshot/capture-pdf actions, MCP agent_help/agent_run command-bus wiring, and coverage tests; cache-and-test.sh passes.

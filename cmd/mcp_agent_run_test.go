@@ -106,6 +106,72 @@ func TestRunMCPAgentRunToolDispatchesCaptureMarkdown(t *testing.T) {
 	}
 }
 
+func TestRunMCPAgentRunToolDispatchesCaptureScreenshot(t *testing.T) {
+	rt := newMCPDaemonRuntime()
+	rt.reachable = func(session string) bool { return false }
+	rt.send = func(ctx context.Context, cfg client.Config, req protocol.Request) (protocol.Response, error) {
+		ok := true
+		switch req.Action {
+		case "ping":
+			return testPingResponse(t, req.ID, "capture-screenshot"), nil
+		case "capture-screenshot":
+			data, _ := json.Marshal(map[string]any{
+				"mode":           "binary",
+				"content_type":   "image/png",
+				"content_base64": "AQID",
+				"text":           "shot",
+			})
+			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}, nil
+		default:
+			t.Fatalf("unexpected action %q", req.Action)
+		}
+		return protocol.Response{}, nil
+	}
+
+	out, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{
+		"command": "capture_screenshot",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out == nil || len(out.Content) == 0 {
+		t.Fatalf("expected tool output")
+	}
+}
+
+func TestRunMCPAgentRunToolDispatchesCapturePDF(t *testing.T) {
+	rt := newMCPDaemonRuntime()
+	rt.reachable = func(session string) bool { return false }
+	rt.send = func(ctx context.Context, cfg client.Config, req protocol.Request) (protocol.Response, error) {
+		ok := true
+		switch req.Action {
+		case "ping":
+			return testPingResponse(t, req.ID, "capture-pdf"), nil
+		case "capture-pdf":
+			data, _ := json.Marshal(map[string]any{
+				"mode":           "binary",
+				"content_type":   "application/pdf",
+				"content_base64": "JVBERg==",
+				"text":           "pdf",
+			})
+			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}, nil
+		default:
+			t.Fatalf("unexpected action %q", req.Action)
+		}
+		return protocol.Response{}, nil
+	}
+
+	out, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{
+		"command": "capture_pdf",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out == nil || len(out.Content) == 0 {
+		t.Fatalf("expected tool output")
+	}
+}
+
 func TestRunMCPAgentRunToolRejectsUnknownCommand(t *testing.T) {
 	_, err := runMCPAgentRunTool(context.Background(), nil, map[string]any{"command": "missing"})
 	if err == nil || !strings.Contains(err.Error(), "unknown command") {

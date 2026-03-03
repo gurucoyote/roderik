@@ -3,6 +3,7 @@ package daemon
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 	"github.com/go-rod/rod/lib/input"
 	"github.com/go-rod/rod/lib/launcher"
 	"github.com/go-rod/rod/lib/proto"
+	"roderik/browser"
 	"roderik/internal/agent/protocol"
 	"roderik/internal/agent/snapshot"
 	"roderik/internal/appdirs"
@@ -43,6 +45,12 @@ var sessionNameRe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 var (
 	ErrInvalidSessionName    = errors.New("invalid session name")
 	ErrSessionAlreadyRunning = errors.New("session already running")
+)
+
+var (
+	daemonCaptureScreenshot = browser.CaptureScreenshot
+	daemonCapturePDF        = browser.CapturePDF
+	daemonEnsurePage        = ensurePage
 )
 
 type Config struct {
@@ -426,6 +434,10 @@ func dispatch(ctx context.Context, line []byte, session *Session, cfg Config, se
 		return handleContent(ctx, req, session, cfg)
 	case "capture-markdown":
 		return handleCaptureMarkdown(ctx, req, session, cfg)
+	case "capture-screenshot":
+		return handleCaptureScreenshot(ctx, req, session, cfg)
+	case "capture-pdf":
+		return handleCapturePDF(ctx, req, session, cfg)
 	case "evaluate":
 		return handleEvaluate(ctx, req, session, cfg)
 	case "click":
@@ -465,6 +477,8 @@ func daemonSupportedActions() []string {
 		"get",
 		"content",
 		"capture-markdown",
+		"capture-screenshot",
+		"capture-pdf",
 		"evaluate",
 		"click",
 		"fill",
@@ -898,6 +912,37 @@ type captureMarkdownParams struct {
 	Selector string `json:"selector"`
 }
 
+type captureScreenshotParams struct {
+	Selector string `json:"selector"`
+	FullPage bool   `json:"full_page"`
+	Scroll   bool   `json:"scroll"`
+	Format   string `json:"format"`
+	Quality  *int   `json:"quality"`
+	Return   string `json:"return"`
+	Output   string `json:"output"`
+}
+
+type capturePDFParams struct {
+	Landscape      bool     `json:"landscape"`
+	HeaderFooter   bool     `json:"header_footer"`
+	Background     bool     `json:"background"`
+	PreferCSSPage  bool     `json:"prefer_css_page_size"`
+	Tagged         bool     `json:"tagged"`
+	Outline        bool     `json:"outline"`
+	PageRanges     string   `json:"page_ranges"`
+	HeaderTemplate string   `json:"header_template"`
+	FooterTemplate string   `json:"footer_template"`
+	Scale          *float64 `json:"scale"`
+	PaperWidth     *float64 `json:"paper_width"`
+	PaperHeight    *float64 `json:"paper_height"`
+	MarginTop      *float64 `json:"margin_top"`
+	MarginBottom   *float64 `json:"margin_bottom"`
+	MarginLeft     *float64 `json:"margin_left"`
+	MarginRight    *float64 `json:"margin_right"`
+	Return         string   `json:"return"`
+	Output         string   `json:"output"`
+}
+
 type evaluateParams struct {
 	Script string `json:"script"`
 }
@@ -1139,6 +1184,167 @@ func handleCaptureMarkdown(ctx context.Context, req protocol.Request, session *S
 	return successResponseWithRefs(req.ID, session, map[string]any{
 		"markdown": markdown.ConvertAXTree(tree, page),
 	})
+}
+
+func handleCaptureScreenshot(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	var params captureScreenshotParams
+	if len(req.Params) > 0 {
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return errorResponse(req.ID, fmt.Errorf("capture-screenshot params: %w", err))
+		}
+	}
+	page, err := daemonEnsurePage(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	if params.Selector != "" && params.Scroll {
+		return errorResponse(req.ID, errors.New("capture-screenshot: selector capture cannot be combined with scroll"))
+	}
+	if params.Selector != "" && params.FullPage {
+		return errorResponse(req.ID, errors.New("capture-screenshot: selector capture cannot be combined with full_page"))
+	}
+	if params.Scroll && params.FullPage {
+		return errorResponse(req.ID, errors.New("capture-screenshot: choose either scroll or full_page, not both"))
+	}
+
+	format := strings.ToLower(strings.TrimSpace(params.Format))
+	if format == "" {
+		format = "png"
+	}
+	result, err := daemonCaptureScreenshot(page, browser.ScreenshotOptions{
+		Selector: params.Selector,
+		FullPage: params.FullPage,
+		Scroll:   params.Scroll,
+		Format:   format,
+		Quality:  params.Quality,
+	})
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+
+	mode := strings.ToLower(strings.TrimSpace(params.Return))
+	if mode == "" {
+		mode = "binary"
+	}
+	text := fmt.Sprintf("Captured screenshot (%s, %d bytes).", result.MimeType, len(result.Data))
+	ext := "png"
+	if format == "jpg" || format == "jpeg" {
+		ext = "jpg"
+	}
+	switch mode {
+	case "binary":
+		return successResponseWithRefs(req.ID, session, map[string]any{
+			"mode":           "binary",
+			"bytes":          len(result.Data),
+			"content_type":   result.MimeType,
+			"content_base64": base64.StdEncoding.EncodeToString(result.Data),
+			"text":           text,
+		})
+	case "file":
+		path, err := resolveDaemonCaptureOutputPath(params.Output, "screenshot", ext)
+		if err != nil {
+			return errorResponse(req.ID, fmt.Errorf("capture-screenshot: %w", err))
+		}
+		if err := os.WriteFile(path, result.Data, 0o644); err != nil {
+			return errorResponse(req.ID, fmt.Errorf("capture-screenshot write file: %w", err))
+		}
+		return successResponseWithRefs(req.ID, session, map[string]any{
+			"mode":           "file",
+			"bytes":          len(result.Data),
+			"content_type":   result.MimeType,
+			"content_base64": base64.StdEncoding.EncodeToString(result.Data),
+			"file_path":      path,
+			"text":           fmt.Sprintf("%s Saved to %s.", text, path),
+		})
+	default:
+		return errorResponse(req.ID, fmt.Errorf("capture-screenshot: unsupported return mode %q", mode))
+	}
+}
+
+func handleCapturePDF(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	var params capturePDFParams
+	if len(req.Params) > 0 {
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return errorResponse(req.ID, fmt.Errorf("capture-pdf params: %w", err))
+		}
+	}
+	page, err := daemonEnsurePage(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	result, err := daemonCapturePDF(page, browser.PDFOptions{
+		Landscape:               params.Landscape,
+		DisplayHeaderFooter:     params.HeaderFooter,
+		PrintBackground:         params.Background,
+		PreferCSSPageSize:       params.PreferCSSPage,
+		GenerateTaggedPDF:       params.Tagged,
+		GenerateDocumentOutline: params.Outline,
+		PageRanges:              params.PageRanges,
+		HeaderTemplate:          params.HeaderTemplate,
+		FooterTemplate:          params.FooterTemplate,
+		Scale:                   params.Scale,
+		PaperWidth:              params.PaperWidth,
+		PaperHeight:             params.PaperHeight,
+		MarginTop:               params.MarginTop,
+		MarginBottom:            params.MarginBottom,
+		MarginLeft:              params.MarginLeft,
+		MarginRight:             params.MarginRight,
+	})
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+
+	mode := strings.ToLower(strings.TrimSpace(params.Return))
+	if mode == "" {
+		mode = "binary"
+	}
+	text := fmt.Sprintf("Captured PDF (%d bytes).", len(result.Data))
+	switch mode {
+	case "binary":
+		return successResponseWithRefs(req.ID, session, map[string]any{
+			"mode":           "binary",
+			"bytes":          len(result.Data),
+			"content_type":   result.MimeType,
+			"content_base64": base64.StdEncoding.EncodeToString(result.Data),
+			"text":           text,
+		})
+	case "file":
+		path, err := resolveDaemonCaptureOutputPath(params.Output, "document", "pdf")
+		if err != nil {
+			return errorResponse(req.ID, fmt.Errorf("capture-pdf: %w", err))
+		}
+		if err := os.WriteFile(path, result.Data, 0o644); err != nil {
+			return errorResponse(req.ID, fmt.Errorf("capture-pdf write file: %w", err))
+		}
+		return successResponseWithRefs(req.ID, session, map[string]any{
+			"mode":           "file",
+			"bytes":          len(result.Data),
+			"content_type":   result.MimeType,
+			"content_base64": base64.StdEncoding.EncodeToString(result.Data),
+			"file_path":      path,
+			"text":           fmt.Sprintf("%s Saved to %s.", text, path),
+		})
+	default:
+		return errorResponse(req.ID, fmt.Errorf("capture-pdf: unsupported return mode %q", mode))
+	}
+}
+
+func resolveDaemonCaptureOutputPath(pathOverride, prefix, ext string) (string, error) {
+	if strings.TrimSpace(pathOverride) != "" {
+		path := filepath.Clean(pathOverride)
+		if filepath.Ext(path) == "" {
+			path += "." + ext
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return "", fmt.Errorf("create output directory: %w", err)
+		}
+		return path, nil
+	}
+	baseDir := filepath.Join(".", "captures")
+	if err := os.MkdirAll(baseDir, 0o755); err != nil {
+		return "", fmt.Errorf("create captures directory: %w", err)
+	}
+	return filepath.Join(baseDir, fmt.Sprintf("%s-%s.%s", prefix, time.Now().Format("20060102-150405"), ext)), nil
 }
 
 func handleEvaluate(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {

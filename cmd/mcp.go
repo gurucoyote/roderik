@@ -902,6 +902,74 @@ func runMCPCaptureMarkdownTool(ctx context.Context, runtime *mcpDaemonRuntime, a
 	return stringArgFromAny(payload["markdown"]), nil
 }
 
+func runMCPCaptureScreenshotTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (*mcp.CallToolResult, error) {
+	openURL := strings.TrimSpace(stringArgFromAny(args["url"]))
+	if openURL != "" {
+		if _, err := runMCPDaemonAction(ctx, runtime, "open", map[string]any{
+			"url":     openURL,
+			"backend": args["backend"],
+		}, mcpBackendHeadless); err != nil {
+			return nil, err
+		}
+	}
+	payload, err := runMCPDaemonAction(ctx, runtime, "capture-screenshot", args, mcpBackendHeadless)
+	if err != nil {
+		return nil, err
+	}
+	result, err := decodeCaptureResultPayload("capture_screenshot", payload)
+	if err != nil {
+		return nil, err
+	}
+	return resultToMCP(result)
+}
+
+func runMCPCapturePDFTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (*mcp.CallToolResult, error) {
+	openURL := strings.TrimSpace(stringArgFromAny(args["url"]))
+	if openURL != "" {
+		if _, err := runMCPDaemonAction(ctx, runtime, "open", map[string]any{
+			"url":     openURL,
+			"backend": args["backend"],
+		}, mcpBackendHeadless); err != nil {
+			return nil, err
+		}
+	}
+	payload, err := runMCPDaemonAction(ctx, runtime, "capture-pdf", args, mcpBackendHeadless)
+	if err != nil {
+		return nil, err
+	}
+	result, err := decodeCaptureResultPayload("capture_pdf", payload)
+	if err != nil {
+		return nil, err
+	}
+	return resultToMCP(result)
+}
+
+func decodeCaptureResultPayload(action string, payload map[string]any) (aitools.Result, error) {
+	result := aitools.Result{
+		Text:        stringArgFromAny(payload["text"]),
+		ContentType: stringArgFromAny(payload["content_type"]),
+		FilePath:    stringArgFromAny(payload["file_path"]),
+	}
+	if result.ContentType == "" {
+		return aitools.Result{}, fmt.Errorf("%s: missing content_type in daemon payload", action)
+	}
+	encoded := strings.TrimSpace(stringArgFromAny(payload["content_base64"]))
+	if encoded != "" {
+		decoded, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			return aitools.Result{}, fmt.Errorf("%s: decode binary: %w", action, err)
+		}
+		result.Binary = decoded
+	}
+	if len(result.Binary) == 0 {
+		return aitools.Result{}, fmt.Errorf("%s: missing content payload", action)
+	}
+	if result.ContentType == "application/pdf" {
+		result.InlineURI = "inline:pdf"
+	}
+	return result, nil
+}
+
 func runMCPRunJSTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (string, error) {
 	payload, err := runMCPDaemonAction(ctx, runtime, "evaluate", args, mcpBackendHeadless)
 	if err != nil {

@@ -29,6 +29,8 @@ func TestRunMCPAgentHelpToolListsCommands(t *testing.T) {
 	}
 	foundDuck := false
 	foundCaptureMarkdown := false
+	foundCaptureScreenshot := false
+	foundCapturePDF := false
 	foundToMarkdown := false
 	for _, command := range payload.Commands {
 		if command.Command == "duck" {
@@ -36,6 +38,12 @@ func TestRunMCPAgentHelpToolListsCommands(t *testing.T) {
 		}
 		if command.Command == "capture_markdown" {
 			foundCaptureMarkdown = true
+		}
+		if command.Command == "capture_screenshot" {
+			foundCaptureScreenshot = true
+		}
+		if command.Command == "capture_pdf" {
+			foundCapturePDF = true
 		}
 		if command.Command == "to_markdown" {
 			foundToMarkdown = true
@@ -46,6 +54,12 @@ func TestRunMCPAgentHelpToolListsCommands(t *testing.T) {
 	}
 	if !foundCaptureMarkdown {
 		t.Fatalf("expected capture_markdown command in registry")
+	}
+	if !foundCaptureScreenshot {
+		t.Fatalf("expected capture_screenshot command in registry")
+	}
+	if !foundCapturePDF {
+		t.Fatalf("expected capture_pdf command in registry")
 	}
 	if foundToMarkdown {
 		t.Fatalf("did not expect to_markdown command in command-bus registry")
