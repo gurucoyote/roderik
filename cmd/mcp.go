@@ -885,6 +885,23 @@ func runMCPGetHTMLTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[
 	return html, nil
 }
 
+func runMCPCaptureMarkdownTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (string, error) {
+	openURL := strings.TrimSpace(stringArgFromAny(args["url"]))
+	if openURL != "" {
+		if _, err := runMCPDaemonAction(ctx, runtime, "open", map[string]any{
+			"url":     openURL,
+			"backend": args["backend"],
+		}, mcpBackendHeadless); err != nil {
+			return "", err
+		}
+	}
+	payload, err := runMCPDaemonAction(ctx, runtime, "capture-markdown", args, mcpBackendHeadless)
+	if err != nil {
+		return "", err
+	}
+	return stringArgFromAny(payload["markdown"]), nil
+}
+
 func runMCPRunJSTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (string, error) {
 	payload, err := runMCPDaemonAction(ctx, runtime, "evaluate", args, mcpBackendHeadless)
 	if err != nil {

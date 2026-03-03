@@ -61,6 +61,20 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 			},
 		},
 		{
+			Command:         "capture_markdown",
+			Summary:         "Capture page content as Markdown",
+			Execution:       "daemon",
+			BackendOverride: true,
+			DaemonAction:    "capture-markdown",
+			Params: map[string]any{
+				"url": map[string]any{"type": "string", "required": false},
+			},
+			Examples: []string{
+				`{"command":"capture_markdown"}`,
+				`{"command":"capture_markdown","args":{"url":"https://example.com"}}`,
+			},
+		},
+		{
 			Command:         "network_list",
 			Summary:         "List captured network entries with filters",
 			Execution:       "daemon",

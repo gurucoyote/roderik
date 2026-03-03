@@ -28,13 +28,27 @@ func TestRunMCPAgentHelpToolListsCommands(t *testing.T) {
 		t.Fatalf("expected commands in payload")
 	}
 	foundDuck := false
+	foundCaptureMarkdown := false
+	foundToMarkdown := false
 	for _, command := range payload.Commands {
 		if command.Command == "duck" {
 			foundDuck = true
 		}
+		if command.Command == "capture_markdown" {
+			foundCaptureMarkdown = true
+		}
+		if command.Command == "to_markdown" {
+			foundToMarkdown = true
+		}
 	}
 	if !foundDuck {
 		t.Fatalf("expected duck command in registry")
+	}
+	if !foundCaptureMarkdown {
+		t.Fatalf("expected capture_markdown command in registry")
+	}
+	if foundToMarkdown {
+		t.Fatalf("did not expect to_markdown command in command-bus registry")
 	}
 }
 

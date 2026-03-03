@@ -49,6 +49,12 @@ func runMCPAgentRunTool(ctx context.Context, runtime *mcpDaemonRuntime, input ma
 			return nil, err
 		}
 		return mcp.NewToolResultText(text), nil
+	case "capture_markdown":
+		text, err := runMCPCaptureMarkdownTool(ctx, runtime, args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
 	case "network_list":
 		text, err := runMCPNetworkListTool(ctx, runtime, args)
 		if err != nil {

@@ -54,7 +54,7 @@ var definitions = []Definition{
 		Name: "get_html",
 		Description: "Get the raw HTML of the current element (or an optional URL). " +
 			"Beware: this returns the full source and can be very large. " +
-			"In most cases, use \"to_markdown\" for a more concise, token-efficient output.",
+			"In most cases, use \"capture_markdown\" for a more concise, token-efficient output.",
 		FocusAware: true,
 		Parameters: []Parameter{
 			{
@@ -183,7 +183,7 @@ var definitions = []Definition{
 		},
 	},
 	{
-		Name: "to_markdown",
+		Name: "capture_markdown",
 		Description: "Convert the current page/element (or an optional URL) into a structured Markdown document. " +
 			"This produces a well-formatted, token-efficient summary. " +
 			"Use this instead of \"get_html\" unless you specifically need raw HTML.",

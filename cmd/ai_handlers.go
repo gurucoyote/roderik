@@ -41,7 +41,8 @@ func registerHandlers() {
 		aitools.RegisterHandler("get_html", getHTMLHandler)
 		aitools.RegisterHandler("capture_screenshot", captureScreenshotHandler)
 		aitools.RegisterHandler("capture_pdf", capturePDFHandler)
-		aitools.RegisterHandler("to_markdown", toMarkdownHandler)
+		aitools.RegisterHandler("capture_markdown", captureMarkdownHandler)
+		aitools.RegisterHandler("to_markdown", captureMarkdownHandler)
 		aitools.RegisterHandler("run_js", runJSHandler)
 		aitools.RegisterHandler("search", searchHandler)
 		aitools.RegisterHandler("head", headHandler)
@@ -444,8 +445,8 @@ func capturePDFHandler(ctx context.Context, args map[string]interface{}) (aitool
 	})
 }
 
-func toMarkdownHandler(ctx context.Context, args map[string]interface{}) (aitools.Result, error) {
-	toolDebug("[TOOLS] to_markdown CALLED args=%#v", args)
+func captureMarkdownHandler(ctx context.Context, args map[string]interface{}) (aitools.Result, error) {
+	toolDebug("[TOOLS] capture_markdown CALLED args=%#v", args)
 
 	return withPage(func() (aitools.Result, error) {
 		var rawURL string
@@ -458,14 +459,14 @@ func toMarkdownHandler(ctx context.Context, args map[string]interface{}) (aitool
 		if rawURL != "" {
 			buf, ctype, looksHTML, err := probeURL(rawURL, 32*1024)
 			if err != nil {
-				return aitools.Result{}, fmt.Errorf("to_markdown probe error: %w", err)
+				return aitools.Result{}, fmt.Errorf("capture_markdown probe error: %w", err)
 			}
 			if !looksHTML {
 				data := buf
 				if len(data) == 0 {
 					resp, err := http.Get(rawURL)
 					if err != nil {
-						return aitools.Result{}, fmt.Errorf("to_markdown fetch error: %w", err)
+						return aitools.Result{}, fmt.Errorf("capture_markdown fetch error: %w", err)
 					}
 					defer resp.Body.Close()
 					data, _ = io.ReadAll(resp.Body)
@@ -473,23 +474,23 @@ func toMarkdownHandler(ctx context.Context, args map[string]interface{}) (aitool
 				}
 				text, err := decodeToUTF8(data, ctype)
 				if err != nil {
-					return aitools.Result{}, fmt.Errorf("to_markdown decode error: %w", err)
+					return aitools.Result{}, fmt.Errorf("capture_markdown decode error: %w", err)
 				}
-				toolDebug("[TOOLS] to_markdown non-HTML (%s) returning %d bytes", ctype, len(text))
+				toolDebug("[TOOLS] capture_markdown non-HTML (%s) returning %d bytes", ctype, len(text))
 				return aitools.Result{Text: text}, nil
 			}
 
 			page, finalURL, err := loadURLWithFallback(rawURL)
 			if err != nil {
-				return aitools.Result{}, fmt.Errorf("to_markdown failed to load url %q: %w", rawURL, err)
+				return aitools.Result{}, fmt.Errorf("capture_markdown failed to load url %q: %w", rawURL, err)
 			}
 			body, err := page.Element("body")
 			if err != nil {
-				return aitools.Result{}, fmt.Errorf("to_markdown failed to select <body>: %w", err)
+				return aitools.Result{}, fmt.Errorf("capture_markdown failed to select <body>: %w", err)
 			}
 			CurrentElement = body
 			if finalURL != "" && finalURL != rawURL {
-				toolDebug("[TOOLS] to_markdown fallback used: %s -> %s", rawURL, finalURL)
+				toolDebug("[TOOLS] capture_markdown fallback used: %s -> %s", rawURL, finalURL)
 				rawURL = finalURL
 			}
 		}
@@ -517,7 +518,7 @@ func toMarkdownHandler(ctx context.Context, args map[string]interface{}) (aitool
 		}
 
 		md := convertAXTreeToMarkdown(tree, Page)
-		toolDebug("[TOOLS] to_markdown RESULT length=%d", len(md))
+		toolDebug("[TOOLS] capture_markdown RESULT length=%d", len(md))
 		return aitools.Result{Text: md}, nil
 	})
 }

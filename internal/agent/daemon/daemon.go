@@ -30,6 +30,7 @@ import (
 	"roderik/internal/appdirs"
 	"roderik/internal/buildinfo"
 	"roderik/internal/desktop"
+	"roderik/internal/markdown"
 )
 
 const (
@@ -420,6 +421,8 @@ func dispatch(ctx context.Context, line []byte, session *Session, cfg Config, se
 		return handleGet(ctx, req, session, cfg)
 	case "content":
 		return handleContent(ctx, req, session, cfg)
+	case "capture-markdown":
+		return handleCaptureMarkdown(ctx, req, session, cfg)
 	case "evaluate":
 		return handleEvaluate(ctx, req, session, cfg)
 	case "click":
@@ -860,6 +863,10 @@ type contentParams struct {
 	Selector string `json:"selector"`
 }
 
+type captureMarkdownParams struct {
+	Selector string `json:"selector"`
+}
+
 type evaluateParams struct {
 	Script string `json:"script"`
 }
@@ -1058,6 +1065,49 @@ func handleContent(ctx context.Context, req protocol.Request, session *Session, 
 		return errorResponse(req.ID, fmt.Errorf("content: %w", err))
 	}
 	return successResponseWithRefs(req.ID, session, map[string]any{"html": html})
+}
+
+func handleCaptureMarkdown(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	var params captureMarkdownParams
+	if len(req.Params) > 0 {
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return errorResponse(req.ID, fmt.Errorf("capture-markdown params: %w", err))
+		}
+	}
+	page, err := ensurePage(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	_ = page.Timeout(10 * time.Second).WaitLoad()
+
+	var target *rod.Element
+	if strings.TrimSpace(params.Selector) == "" {
+		target, err = page.Element("body")
+		if err != nil {
+			return errorResponse(req.ID, fmt.Errorf("capture-markdown: select body: %w", err))
+		}
+	} else {
+		target, err = resolveTarget(session, params.Selector)
+		if err != nil {
+			return errorResponse(req.ID, err)
+		}
+	}
+
+	if err := (proto.AccessibilityEnable{}).Call(page); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("capture-markdown: accessibility enable: %w", err))
+	}
+	props, err := target.Describe(0, false)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("capture-markdown: describe element: %w", err))
+	}
+	tree, err := proto.AccessibilityQueryAXTree{BackendNodeID: props.BackendNodeID}.Call(page)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("capture-markdown: query accessibility tree: %w", err))
+	}
+
+	return successResponseWithRefs(req.ID, session, map[string]any{
+		"markdown": markdown.ConvertAXTree(tree, page),
+	})
 }
 
 func handleEvaluate(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
