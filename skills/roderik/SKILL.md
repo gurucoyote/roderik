@@ -10,7 +10,10 @@ allowed-tools: Bash(./roderik agent-client:*), Bash(./roderik agent-daemon:*)
 
 1. **Start daemon** (or let the client autostart it): `./roderik agent-daemon`
    - Windows desktop attach: `./roderik agent-daemon --desktop --profile <dir> --profile-title "Friendly Title"` (defaults to `Roderik-<session>`; `Roderik` for the default session)
-   - To share an existing Windows Chrome window, start Chrome with the same profile directory and `--remote-debugging-port=9222` so the daemon can read the profile’s `DevToolsActivePort` and attach without spawning a new window.
+   - From WSL with `--desktop`, commands delegate to Windows `roderik.exe` by default and print `[desktop] WSL delegation enabled; running Windows binary: ...`.
+   - Use `RODERIK_WINDOWS_EXE=/path/to/roderik.exe` to pin the Windows binary, or `RODERIK_DESKTOP_NO_WINDOWS_DELEGATE=1` to force local attach for diagnostics.
+   - Delegated `agent-client --desktop` runs perform a compatibility preflight (`ping`) and fail fast if delegated Windows build/protocol does not match the local Linux CLI.
+   - To share an existing Windows Chrome window, start Chrome with the same profile directory and remote debugging enabled (recommended: `--remote-debugging-port=0`, fixed ports also work) so the daemon can read that profile's `DevToolsActivePort` and attach without spawning a new window.
 2. **Open URL**: `./roderik agent-client open <url>`
 3. **Snapshot for refs**: `./roderik agent-client snapshot -i`
    - If you see `[agent] refs are invalid`, re-run `snapshot` before using `@e*` refs.
@@ -71,6 +74,7 @@ Example:
 
 # Health check
 ./roderik agent-client ping
+./roderik agent-client cleanup
   - If daemon/client versions differ, the client warns on stderr (or includes a `warning` object in `--json` output).
 ```
 

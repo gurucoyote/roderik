@@ -82,3 +82,248 @@ Open questions to ask the user:
 - Switched Windows daemon listen port to a deterministic hash derived from session name; the port is still written to `<session>.port` for client discovery.
 - Added `<session>.pid` creation on daemon startup and cleanup on shutdown.
 - Client now falls back to deterministic port if the port file is missing.
+
+2026-02-28 – Agent+human Windows desktop timeout reproduction:
+
+- During a live headed test (`session=win`, profile `Roderik-win`), I triggered `open`, `get url`, and `get title` in parallel from separate `agent-client` invocations. Daemon log then showed multiple simultaneous desktop attach flows (`using Windows user-data-dir` / `launching Chrome` repeated 3 times), and extra blank `Neuer Tab` windows appeared.
+- In that concurrent state, the daemon became partially responsive: `get url` could return updated values (e.g., `https://example.com/`, later `https://earthartsky.de/`) while `get title` and `bring-to-front` intermittently failed with `context deadline exceeded`.
+- After a clean restart of the daemon and strictly sequential client calls (`open` -> `get url` -> `get title`), behavior stabilized and no timeout occurred in the basic flow (title returned `Traumwind - Startseite`).
+- Working hypothesis: concurrent requests during first-time desktop attach/race on active-page selection can leave the daemon pointed at an unstable target/session, causing intermittent command timeouts and side-effect windows.
+
+2026-02-28 – Code-level findings on `get title` timeouts and extra blank tabs (no fix yet):
+
+- The daemon handles each client connection in its own goroutine (`ln.Accept` -> `go handleConn`), so multiple simultaneous `agent-client` commands execute concurrently against shared session state (`internal/agent/daemon/daemon.go:150`, `internal/agent/daemon/daemon.go:164`, `internal/agent/daemon/daemon.go:311`).
+- `ensureBrowser` has a check-then-act race for desktop attach: it releases `session.mu` before doing expensive attach work and only writes `session.Browser/session.Page` afterward. Concurrent requests can all observe `session.Browser == nil` and each run `AttachToWindowsChrome`, causing repeated launch/attach attempts and extra windows/tabs (`internal/agent/daemon/daemon.go:1218`, `internal/agent/daemon/daemon.go:1233`, `internal/agent/daemon/daemon.go:1250`).
+- The observed log pattern (repeated `using Windows user-data-dir`, `launching Chrome`, attach attempts in parallel) is consistent with that race and explains the “one window became multiple Neuer Tab windows” symptom.
+- `get url` has stronger desktop fallback logic than `get title`: on failure it falls back to `bestTargetInfo` and even `/json/list` polling (`fallbackDevToolsURL`), so it can still return a URL in degraded states (`internal/agent/daemon/daemon.go:777`, `internal/agent/daemon/daemon.go:785`, `internal/agent/daemon/daemon.go:933`, `internal/agent/daemon/daemon.go:986`).
+- `get title` only tries `page.Eval("() => document.title")` and a single in-process fallback (`fallbackTargetTitle` from current browser target list); if that page/session is wedged, title returns `context deadline exceeded` while URL can keep working (`internal/agent/daemon/daemon.go:803`, `internal/agent/daemon/daemon.go:807`, `internal/agent/daemon/daemon.go:912`).
+- `bring-to-front` also directly acts on `session.Page` without reselection/self-heal; once `session.Page` points to a problematic target, `Activate` timeouts persist (`internal/agent/daemon/daemon.go:881`, `internal/agent/daemon/daemon.go:893`).
+- `ensurePage` only retargets when current page `Info()` succeeds quickly and URL is non-user-facing; if `Info()` itself times out, it returns the stale page as-is and does not self-recover (`internal/agent/daemon/daemon.go:1173`, `internal/agent/daemon/daemon.go:1188`).
+
+Implication for fix design (still pending): serialize initial desktop attach per session (singleflight/lock), then add stronger title/front fallback that can retarget away from a wedged page similarly to URL fallback.
+
+2026-03-01 – Stabilization implementation status (sync + close-empty + serialization):
+
+- Completed `roderik-ywo`: added `agent-client sync <query>` and daemon `sync` action. Matching now supports URL/title/target-id substring lookup; on match it updates `session.Page` and (desktop mode) brings the page to front.
+- Completed `roderik-b63`: added `agent-client close-empty` and daemon `close-empty` action. It closes only `about:blank` and `chrome://newtab/` targets and returns closure summary (`closed_count`, `closed_ids`).
+- Completed `roderik-oee`: added per-session dispatch serialization (`Session.opMu`) around request handling so concurrent client connections no longer execute daemon actions in parallel for the same session.
+- Added/updated tests: `internal/agent/client/parse_test.go` (`sync`, `close-empty` parsing), `internal/agent/daemon/sync_test.go`, `internal/agent/daemon/close_empty_test.go`, and dispatch serialization regression in `internal/agent/daemon/daemon_test.go`.
+- Ticket workflow completed via bd: created, claimed, implemented, committed, and closed `roderik-ywo`, `roderik-b63`, `roderik-oee` (with dependency chain `oee` depending on both feature tickets).
+
+Current status:
+
+- Basic control loop is significantly more stable when using sequential calls.
+- Rebind can now be done explicitly via `sync` rather than manual `use <target_id>`.
+- Blank tab cleanup is now first-class (`close-empty`) instead of manual scripts.
+- Some intermittent desktop instability still appears under heavy churn or after daemon restarts while Chrome/process state is changing.
+
+Outstanding verification tests (manual/live):
+
+- Sequential smoke: `open` -> `get url` -> `get title` -> `pages` on a clean `--desktop --session win --profile Roderik-win` daemon run (no timeouts expected).
+- Sync correctness: manually navigate target tab to marker URL (`?sync=...`), run `agent-client sync <marker>`, verify controlled URL/title and front-focus match user-visible tab.
+- Cleanup correctness: with mixed real tabs + newtabs, run `agent-client close-empty`, verify only blank/newtab targets are removed.
+- Concurrency stress: fire parallel `open/get/get` bursts against one session and verify no duplicate desktop attach/launch sequence in daemon log; confirm command success rate and absence of extra blank windows.
+- Recovery behavior: when a command returns `context deadline exceeded`, verify `sync <marker>` recovers control without full daemon restart.
+
+2026-03-01 – Empty desktop window/root-cause pass and mitigation patch:
+
+- Root cause confirmed in code paths:
+  - Desktop launch in tabbed mode passed no startup URL, so Chrome could open an empty/newtab window on daemon-triggered launch.
+  - Desktop attach fallback created a blank page when no pages were visible yet (`TargetCreateTarget{URL:""}`).
+  - Daemon desktop `ensurePage` fell back to creating `about:blank` when no target was immediately selected.
+- Implemented mitigations:
+  - Desktop launches now always include an explicit start URL in tabbed mode (plain URL arg) and app mode (`--app=<url>`), avoiding blank startup tabs.
+  - Post-launch attach now waits for profile-specific `DevToolsActivePort` before attaching, instead of immediately polling generic `/json/version` and potentially binding to a different Chrome instance on `9222`.
+  - Desktop attach no longer auto-creates a blank page when attached browser reports zero pages.
+  - Desktop `ensurePage` now waits briefly for an existing target and returns an explicit error if none exists, instead of creating `about:blank`.
+- Added regression tests:
+  - `internal/desktop/desktop_test.go` validates launch-arg behavior for app/tabbed modes and explicit startup URL handling.
+- Verification:
+  - `go test ./internal/desktop ./internal/agent/daemon ./internal/agent/client` passed.
+  - `./cache-and-test.sh` passed.
+
+Remaining risk to monitor:
+- Chrome remote-debugging port is still fixed to `9222`; profile-scoped attach reduced wrong-bind risk, but multi-instance contention on a shared fixed port can still exist at Windows process level.
+
+2026-03-01 – Dynamic-port migration (roderik-zr3) + docs sync (roderik-qp2):
+
+- Desktop Chrome launch now uses dynamic remote debugging port by default (`--remote-debugging-port=0`) instead of fixed `9222`; optional override is available via `RODERIK_DESKTOP_REMOTE_DEBUGGING_PORT`.
+- After daemon-triggered launch, attach now waits for the selected profile's `DevToolsActivePort` and attaches using that endpoint, reducing risk of binding to unrelated Chrome instances.
+- In desktop mode, attach no longer auto-creates a blank page when zero pages are returned; daemon `ensurePage` similarly no longer creates `about:blank` and instead waits briefly for a real target.
+- `get url` / `get title` DevTools fallback now prefers the profile's active DevTools port instead of assuming `9222`.
+- Documentation updated:
+  - `docs/agent-daemon-client-spec.md` now describes dynamic-port + profile-scoped attach flow.
+  - `skills/roderik/SKILL.md` now recommends `--remote-debugging-port=0` (fixed ports still compatible).
+
+Validation:
+
+- `go test ./internal/desktop ./internal/agent/daemon ./internal/agent/client` passed.
+- `./cache-and-test.sh` passed.
+
+Next queued verification ticket:
+
+- `roderik-ax0`: live Windows co-working validation under churn (sequential + concurrency + restart checks) with evidence logging.
+
+2026-03-01 – Live validation run (roderik-ax0) in current WSL environment:
+
+- Control path (non-desktop) is healthy:
+  - `./roderik agent-daemon --session livecontrol ...` starts and serves requests.
+  - `agent-client ping/open/get title/close` succeeded against `livecontrol`.
+- Desktop path is currently blocked in this runtime:
+  - `./roderik agent-daemon --desktop --session livedesktop1 --profile Roderik-livedesktop1` starts.
+  - First page-bound command (`get url`/`get title`/`snapshot`/`sync`) fails with:
+    - `launched Chrome for profile "Roderik-livedesktop1" but DevToolsActivePort did not become available`
+  - Daemon logs show repeated launch+probe loops against dynamic ports (e.g. `58744`, `51970`) with no reachable `/json/version`.
+  - Repeated command attempts can trigger client-side `daemon is starting; try again in a moment` under churn while attach remains unavailable.
+- Evidence:
+  - `/tmp/roderik-livedesktop1.log`
+  - `/tmp/roderik-livedesktop2.log`
+  - `/tmp/ax0_churn_livedesktop2_warm.out`
+
+2026-03-01 – roderik-twb mitigation pass + deeper root cause evidence:
+
+- Implemented mitigations in `internal/desktop/desktop.go`:
+  - Remove stale profile `DevToolsActivePort` before each launch attempt.
+  - Launch Windows Chrome directly (via `wslpath`-resolved `chrome.exe`) instead of `cmd.exe /C start ...`.
+  - Add one WSL fallback retry on fixed port (`9222`, override via `RODERIK_DESKTOP_REMOTE_DEBUGGING_FALLBACK_PORT`) when dynamic port attach fails.
+  - Improve desktop attach error in WSL to explicitly recommend native `roderik.exe` desktop mode or Windows portproxy/firewall exposure.
+- Regression tests updated in `internal/desktop/desktop_test.go`; `go test ./internal/desktop ./internal/agent/daemon ./internal/agent/client` passes.
+- Live retest (`livedesktop6`) still cannot attach from WSL, but failure mode is now explicit and deterministic.
+- Manual diagnostic proving likely environment root cause:
+  - Launching Windows Chrome manually with `--remote-debugging-port=9222` shows listener on Windows loopback:
+    - PowerShell `Get-NetTCPConnection` => `127.0.0.1:9222` listening.
+  - From WSL, both `http://127.0.0.1:9222/json/version` and `http://<host-ip>:9222/json/version` are unreachable (`connection refused`).
+  - This indicates Windows DevTools loopback is not reachable from this WSL environment, even with `--remote-debugging-address=0.0.0.0`.
+
+2026-03-01 – WSL desktop delegation fix:
+
+- Implemented WSL delegation in CLI command layer:
+  - `./roderik agent-client --desktop ...` now delegates to Windows `roderik.exe agent-client ...` when running under WSL.
+  - `./roderik agent-daemon --desktop ...` now delegates to Windows `roderik.exe agent-daemon ...` when running under WSL.
+  - Discovery order for Windows binary: `RODERIK_WINDOWS_EXE` env var, then `./roderik.exe`, then sibling to current executable, then `PATH`.
+  - Opt-out env: `RODERIK_DESKTOP_NO_WINDOWS_DELEGATE=1`.
+- Live verification:
+  - `./roderik agent-client --desktop --session win open https://example.com` succeeded from WSL (delegated path).
+  - `./roderik agent-client --desktop --session win get title` returned `Example Domain`.
+- This matches the intended model: desktop control executes natively on Windows even when invoked from WSL.
+- Follow-up validation on delegated path:
+  - `ping/open/get url/get title/sync/close-empty` succeeded on session `win`.
+  - Parallel read churn (`get url/get title/content`) completed without desktop attach/startup regressions.
+
+2026-03-01 – Session-compact handoff (post blood-mirror):
+
+Current state:
+- Intended model is now in place and validated: from WSL, desktop commands delegate to Windows `roderik.exe`.
+- Live user flow succeeded through authenticated Easy-Con navigation (`my_conventions` -> `Sommerregen 2026` -> `events`) and opening first Guru Coyote event page.
+- Remaining reliability concern is transient command instability (`context deadline exceeded`, occasional closed websocket/bring-to-front timeout) under interactive churn, though recoverable.
+
+Blood-mirror conclusions captured:
+- We proved usability, not yet reliability SLO.
+- Need measurable stress harness, deterministic reconnect behavior, strict delegation/preflight guarantees, and deterministic cleanup.
+
+Ticket handoff set (new):
+- `roderik-b30` (epic): Desktop co-working reliability hardening (post blood-mirror)
+- `roderik-b30.1` (P1): Add desktop reliability harness (100-command mixed run)
+- `roderik-b30.2` (P1): Auto-reconnect + retry for idempotent desktop reads
+- `roderik-b30.3` (P1): Enforce WSL desktop delegation as default path
+- `roderik-b30.4` (P2): Version/compatibility preflight for delegated desktop path
+- `roderik-b30.5` (P2): Deterministic session cleanup command for desktop windows/processes
+
+Dependency wiring:
+- `roderik-b30.2` depends on `roderik-b30.3`
+- `roderik-b30.4` depends on `roderik-b30.3`
+- `roderik-b30.1` depends on `roderik-b30.2`, `roderik-b30.4`, `roderik-b30.5`
+
+Exact next recommended pickup after compact:
+1. Claim/start `roderik-b30.3` and finish enforcement/logging polish for delegation path.
+2. Implement `roderik-b30.2` reconnect/retry.
+3. Implement `roderik-b30.4` delegated preflight.
+4. Implement `roderik-b30.5` cleanup command.
+5. Finish `roderik-b30.1` harness and run thresholded reliability report.
+
+2026-03-01 (b30.3 enforcement pass)
+- Goal: make WSL desktop delegation the unmistakable default path and remove ambiguity about whether Linux-side attach was attempted.
+- Implemented runtime diagnostic in delegation wrapper:
+  - `cmd/desktop_delegate.go` now emits:
+    `[desktop] WSL delegation enabled; running Windows binary: <path>`
+  - This appears on every delegated desktop `agent-client` / `agent-daemon` invocation from WSL.
+- Added deterministic test seam for WSL detection and tests for delegation behavior:
+  - `TestShouldDelegateDesktopToWindowsUsesWSLDetection`
+  - `TestShouldDelegateDesktopToWindowsHonorsOptOut`
+- Updated CLI help for both commands so `--desktop` explicitly states:
+  - WSL defaults to Windows `roderik.exe` delegation.
+  - `RODERIK_DESKTOP_NO_WINDOWS_DELEGATE=1` opts out.
+- Updated docs/spec + skill guidance with env controls:
+  - `RODERIK_WINDOWS_EXE` to pin delegated binary path.
+  - `RODERIK_DESKTOP_NO_WINDOWS_DELEGATE=1` for local attach debugging.
+- Verification:
+  - `./cache-and-test.sh` passed.
+  - Live check: `./roderik agent-client --desktop --session win ping` from WSL printed delegation diagnostic and returned `pong`.
+- Outcome: `roderik-b30.3` acceptance criteria satisfied (no silent local attach in default WSL path; delegated path clearly visible in help/logs).
+
+2026-03-01 (b30.2 auto-reconnect/retry pass)
+- Implemented bounded retry in `internal/agent/client.Send` for idempotent desktop read actions only:
+  - Actions covered: `ping`, `snapshot`, `get`, `content`.
+  - Retry budget: 2 retries (3 total attempts) with short context-aware delay.
+- Retry triggers:
+  - Transport-level failures (EOF, timeout/reset/broken-pipe/closed-connection families).
+  - Daemon error responses marked transient (e.g. `context deadline exceeded`, `target closed`, websocket-close/reset markers).
+- Non-desktop calls and non-read actions remain single-attempt to avoid side-effect duplication.
+- Added tests in `internal/agent/client/client_retry_test.go`:
+  - retries transport drop and succeeds on next attempt in desktop mode.
+  - retries transient daemon failure response and succeeds on next attempt.
+  - confirms non-desktop mode does not retry the transport drop case.
+- Verification:
+  - `go test ./internal/agent/client ./internal/agent/daemon ./cmd` passed.
+  - `./cache-and-test.sh` passed.
+  - Live delegated desktop sanity check passed:
+    - `agent-client --desktop --session win open https://example.com`
+    - `agent-client --desktop --session win get title` -> `Example Domain`.
+
+2026-03-01 (b30.4 delegated compatibility preflight)
+- Added delegated preflight for WSL desktop `agent-client` path before forwarding user command:
+  - Calls delegated Windows binary with `agent-client --desktop --json --session <session> ping`.
+  - Parses JSON response (`response` wrapper or raw response forms).
+  - Compares delegated protocol/build to local Linux protocol/build.
+  - Fails fast with deterministic remediation message on mismatch.
+- New deterministic mismatch behavior verified live by pointing `RODERIK_WINDOWS_EXE` to a fake incompatible binary:
+  - Command exits before user action with explicit mismatch error and guidance.
+- Added tests:
+  - `TestPreflightDelegatedAgentClientFailsOnMismatch`
+  - `TestPreflightDelegatedAgentClientSucceedsWhenCompatible`
+- Existing delegated success path still valid (`agent-client --desktop --session win ping`).
+
+2026-03-01 (b30.5 deterministic cleanup command)
+- Added single-command session cleanup path:
+  - client parser accepts `cleanup`.
+  - daemon action `cleanup` closes all known page targets for the current session browser, attempts browser close, clears session browser/refs, and returns verification payload.
+- Cleanup response fields include:
+  - `verified`, `closed_count`, `closed_ids`, `failed_ids`, `remaining_tabs`, `browser_closed`, `devtools_live`.
+- No-browser/no-session cases are deterministic and return `verified=true` with explanatory reason flags.
+- Tests added:
+  - `internal/agent/client/parse_test.go` (`TestParseCleanup`)
+  - `internal/agent/daemon/cleanup_test.go` (`cleanup` dispatch + missing-session behavior)
+- Verification:
+  - `go test ./internal/agent/client ./internal/agent/daemon ./cmd` passed.
+  - `./cache-and-test.sh` passed.
+  - local command check (non-delegated desktop path) returned verified cleanup payload.
+- Note:
+  - In this WSL environment, executing `./roderik.exe` currently reports an older command surface (`cleanup` unknown). Linux binary + tests include cleanup; delegated Windows binary parity will be revalidated in harness pass.
+
+2026-03-01 (b30.1 reliability harness)
+- Added unattended harness script: `test/desktop-reliability-harness.sh`.
+- Capabilities:
+  - configurable session/count/threshold/output.
+  - mixed command loop (`ping/get/snapshot/content/evaluate/open`).
+  - midpoint reconnect probe (`close` then `ping` latency).
+  - deterministic final `cleanup` step.
+  - pass/fail threshold gate with non-zero exit on failure.
+  - per-command hard timeout (`--cmd-timeout-sec`, default 20s) so runs cannot hang indefinitely.
+  - artifact outputs: log + CSV + optional JSON report.
+- Added runbook: `docs/desktop-reliability-harness.md`.
+- Validation:
+  - `./cache-and-test.sh` passed.
+  - smoke harness runs completed unattended and produced metrics/report files.
+- Current observed run behavior:
+  - delegated desktop runs in this environment currently time out/fail consistently (captured by harness) and no longer stall the harness due timeout guard.
+  - this is now measurable and reproducible by a single command for follow-up investigation.

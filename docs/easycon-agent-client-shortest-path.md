@@ -43,3 +43,22 @@ extract event descriptions when snapshots are empty.
 ## Notes
 - `snapshot` text can be empty for these pages; rely on `evaluate` and `content`.
 - Some conventions expose `Programm` pages without events; use `/convention/events/<id>` if available.
+
+## 2026-03-01 Live Desktop Path (WSL -> Windows Delegated)
+Shortest successful path used in live session:
+1. `./roderik agent-client --desktop --session win open https://easy-con.org/my_conventions`
+2. `./roderik agent-client --desktop --session win open https://easy-con.org/convention/convention/SR26`
+3. `./roderik agent-client --desktop --session win open https://easy-con.org/convention/events/SR26`
+4. Find first Guru Coyote event:
+   - `./roderik agent-client --desktop --session win evaluate "() => { const rows = Array.from(document.querySelectorAll('table tr')); const out = []; for (let i=0; i<rows.length; i++) { const tr = rows[i]; const txt = (tr.innerText||'').trim(); if (!/guru\\s*coyote/i.test(txt)) continue; const links = Array.from(tr.querySelectorAll('a')); const match = links.find(a => (a.getAttribute('href')||'').includes('/convention/event/')) || links[0] || null; out.push({row:i, text: txt.slice(0,240), href: match ? match.href : ''}); } return out.slice(0,20); }"`
+5. Open first match:
+   - `./roderik agent-client --desktop --session win open https://easy-con.org/convention/event/SR26/6839`
+
+Initial transient issues observed and handled:
+- `open .../my_conventions` once failed with `navigate: context deadline exceeded` (session refresh fixed it).
+- Some DOM ops failed with `read tcp ... wsarecv ... closed network connection` / `evaluate: context deadline exceeded` (resolved by `close` + `ping` retry and smaller evaluate payloads).
+- One `open` returned `bring-to-front: activate: context deadline exceeded`, but URL/title confirmed navigation had already succeeded.
+
+Live auth/edit confirmation:
+- From `https://easy-con.org/convention/event/SR26/6839`, user successfully opened the event edit view in the same browser session.
+- This confirms authenticated state is preserved end-to-end on the delegated desktop path (WSL invocation -> Windows `roderik.exe` control).

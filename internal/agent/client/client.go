@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"roderik/internal/agent/daemon"
@@ -24,6 +26,8 @@ const (
 	defaultAutostartWait  = 6 * time.Second
 	defaultBackoffInitial = 100 * time.Millisecond
 	defaultBackoffMax     = 500 * time.Millisecond
+	defaultRetryDelay     = 150 * time.Millisecond
+	maxDesktopReadRetries = 2
 )
 
 var ErrNoDaemon = errors.New("daemon not running")
@@ -40,6 +44,49 @@ type Config struct {
 }
 
 func Send(ctx context.Context, cfg Config, req protocol.Request) (protocol.Response, error) {
+	if shouldRetryDesktopRead(cfg, req.Action) {
+		return sendWithDesktopRetry(ctx, cfg, req)
+	}
+	return sendOnce(ctx, cfg, req)
+}
+
+func sendWithDesktopRetry(ctx context.Context, cfg Config, req protocol.Request) (protocol.Response, error) {
+	var lastResp protocol.Response
+	var lastErr error
+	attempts := maxDesktopReadRetries + 1
+	for attempt := 0; attempt < attempts; attempt++ {
+		resp, err := sendOnce(ctx, cfg, req)
+		if err == nil {
+			if shouldRetryFailedResponse(resp) && attempt < attempts-1 {
+				if cfg.Debug {
+					log.Printf("[AGENT] retrying desktop read after transient daemon error: %s", strings.TrimSpace(resp.Error))
+				}
+				if !sleepWithContext(ctx, defaultRetryDelay) {
+					return protocol.Response{}, ctx.Err()
+				}
+				continue
+			}
+			return resp, nil
+		}
+		lastErr = err
+		lastResp = protocol.Response{}
+		if !isRetryableTransportError(err) || attempt >= attempts-1 {
+			return protocol.Response{}, err
+		}
+		if cfg.Debug {
+			log.Printf("[AGENT] retrying desktop read after transport error: %v", err)
+		}
+		if !sleepWithContext(ctx, defaultRetryDelay) {
+			return protocol.Response{}, ctx.Err()
+		}
+	}
+	if lastErr != nil {
+		return protocol.Response{}, lastErr
+	}
+	return lastResp, nil
+}
+
+func sendOnce(ctx context.Context, cfg Config, req protocol.Request) (protocol.Response, error) {
 	session := cfg.Session
 	if session == "" {
 		session = daemon.DefaultSession()
@@ -83,6 +130,85 @@ func Send(ctx context.Context, cfg Config, req protocol.Request) (protocol.Respo
 		return protocol.Response{}, err
 	}
 	return protocol.DecodeResponse(bytesTrimRight(line))
+}
+
+func shouldRetryDesktopRead(cfg Config, action string) bool {
+	if !cfg.Desktop {
+		return false
+	}
+	switch action {
+	case "ping", "snapshot", "get", "content":
+		return true
+	default:
+		return false
+	}
+}
+
+func shouldRetryFailedResponse(resp protocol.Response) bool {
+	if resp.Success == nil || *resp.Success {
+		return false
+	}
+	errText := strings.ToLower(strings.TrimSpace(resp.Error))
+	if errText == "" {
+		return false
+	}
+	for _, marker := range []string{
+		"context deadline exceeded",
+		"target closed",
+		"websocket: close",
+		"connection reset",
+		"closed network connection",
+		"broken pipe",
+		"eof",
+	} {
+		if strings.Contains(errText, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func isRetryableTransportError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+	for _, target := range []error{
+		syscall.ECONNRESET,
+		syscall.EPIPE,
+		syscall.ECONNABORTED,
+		syscall.ECONNREFUSED,
+	} {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "broken pipe") ||
+		strings.Contains(s, "connection reset") ||
+		strings.Contains(s, "closed network connection") ||
+		strings.Contains(s, "context deadline exceeded") ||
+		strings.Contains(s, "wsarecv")
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return true
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
 }
 
 func dial(session string, timeout time.Duration) (net.Conn, error) {

@@ -3,12 +3,15 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	duckclient "roderik/duckduck"
 	"roderik/internal/agent/client"
 	"roderik/internal/agent/daemon"
 	"roderik/internal/agent/protocol"
@@ -25,6 +28,9 @@ var (
 	agentClientProfileTitle string
 )
 
+var searchDuckForAgentClient = searchDuck
+var downloadTranscriptForAgentClient = DownloadAndProcessTranscript
+
 var agentClientCmd = &cobra.Command{
 	Use:   "agent-client <command> [args...]",
 	Short: "Send a single agent command to the daemon",
@@ -33,6 +39,41 @@ var agentClientCmd = &cobra.Command{
 		parsed, err := client.ParseCommand(args)
 		if err != nil {
 			return err
+		}
+		if isClientOnlyAction(parsed.Action) {
+			return runClientOnlyAction(cmd, parsed)
+		}
+
+		if agentClientDesktop && shouldDelegateDesktopToWindows() {
+			if shouldRunDelegatedPreflight(parsed.Action) {
+				if err := preflightDelegatedAgentClient(
+					agentClientSession,
+					agentClientDaemonPath,
+					agentClientProfile,
+					agentClientProfileTitle,
+				); err != nil {
+					return err
+				}
+			}
+			delegateArgs := []string{"agent-client", "--desktop", "--session", agentClientSession}
+			if agentClientDaemonPath != "" {
+				delegateArgs = append(delegateArgs, "--daemon", agentClientDaemonPath)
+			}
+			if agentClientDebug {
+				delegateArgs = append(delegateArgs, "--debug")
+			}
+			if agentClientJSON {
+				delegateArgs = append(delegateArgs, "--json")
+			}
+			if agentClientProfile != "" {
+				delegateArgs = append(delegateArgs, "--profile", agentClientProfile)
+			}
+			if agentClientProfileTitle != "" {
+				delegateArgs = append(delegateArgs, "--profile-title", agentClientProfileTitle)
+			}
+			delegateBase := append([]string{}, delegateArgs...)
+			delegateArgs = append(delegateArgs, args...)
+			return runDelegatedAgentClient(cmd, delegateBase, delegateArgs, parsed.Action)
 		}
 
 		req := protocol.Request{
@@ -84,6 +125,147 @@ var agentClientCmd = &cobra.Command{
 		_, _ = fmt.Fprintln(out, "ok")
 		return nil
 	},
+}
+
+func runDelegatedAgentClient(cmd *cobra.Command, delegateBase []string, delegateArgs []string, action string) error {
+	if action == "cleanup" || action == "close" {
+		timeout := delegatedTeardownTimeout()
+		ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
+		defer cancel()
+		err := delegateToWindowsRoderikWithContext(ctx, delegateArgs)
+		if err == nil {
+			return nil
+		}
+		if action == "cleanup" && errors.Is(err, context.DeadlineExceeded) {
+			fmt.Fprintf(cmd.ErrOrStderr(), "[desktop] delegated cleanup timed out after %s; attempting delegated close fallback\n", timeout)
+			closeArgs := append([]string{}, delegateBase...)
+			closeArgs = append(closeArgs, "close")
+			fallbackCtx, fallbackCancel := context.WithTimeout(cmd.Context(), timeout)
+			defer fallbackCancel()
+			if closeErr := delegateToWindowsRoderikWithContext(fallbackCtx, closeArgs); closeErr == nil {
+				fmt.Fprintln(cmd.ErrOrStderr(), "[desktop] delegated close fallback completed")
+				return nil
+			} else {
+				return fmt.Errorf("delegated cleanup timed out and close fallback failed: %w", closeErr)
+			}
+		}
+		return err
+	}
+	return delegateToWindowsRoderik(delegateArgs)
+}
+
+func isClientOnlyAction(action string) bool {
+	switch action {
+	case "duck", "yttrans":
+		return true
+	default:
+		return false
+	}
+}
+
+func runClientOnlyAction(cmd *cobra.Command, parsed client.ParsedCommand) error {
+	payload, err := executeClientOnlyAction(parsed.Action, parsed.Params)
+	if err != nil {
+		return err
+	}
+	out := cmd.OutOrStdout()
+	if agentClientJSON {
+		enc := json.NewEncoder(out)
+		enc.SetEscapeHTML(false)
+		return enc.Encode(payload)
+	}
+	text, _ := payload["text"].(string)
+	_, _ = fmt.Fprintln(out, text)
+	return nil
+}
+
+func executeClientOnlyAction(action string, params map[string]any) (map[string]any, error) {
+	switch action {
+	case "duck":
+		return executeDuckClientOnly(params)
+	case "yttrans":
+		return executeYTTransClientOnly(params)
+	default:
+		return nil, fmt.Errorf("unsupported client-only action %q", action)
+	}
+}
+
+func executeDuckClientOnly(params map[string]any) (map[string]any, error) {
+	query, _ := params["query"].(string)
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, fmt.Errorf("duck requires query")
+	}
+	num := 20
+	if raw, ok := params["num"]; ok {
+		if parsed := intFromAny(raw); parsed > 0 {
+			num = parsed
+		}
+	}
+	result, err := searchDuckForAgentClient(query, num)
+	if err != nil {
+		if duckclient.IsChallengeError(err) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("duck search failed: %w", err)
+	}
+	return map[string]any{
+		"action": "duck",
+		"query":  query,
+		"num":    num,
+		"text":   result,
+	}, nil
+}
+
+func executeYTTransClientOnly(params map[string]any) (map[string]any, error) {
+	rawURL, _ := params["url"].(string)
+	videoURL := strings.TrimSpace(rawURL)
+	if videoURL == "" {
+		return nil, fmt.Errorf("yttrans requires url")
+	}
+	language, _ := params["language"].(string)
+	language = strings.TrimSpace(language)
+	if language == "" {
+		language = strings.TrimSpace(ytLanguage)
+	}
+	if language == "" {
+		language = "en"
+	}
+	outputFolder, _ := params["output_folder"].(string)
+	outputFolder = strings.TrimSpace(outputFolder)
+	if outputFolder == "" {
+		outputFolder = strings.TrimSpace(ytOutputFolder)
+	}
+	if outputFolder == "" {
+		outputFolder = "./yttrans-cache"
+	}
+	res, err := downloadTranscriptForAgentClient(TranscriptOptions{
+		Language:     language,
+		URL:          videoURL,
+		OutputFolder: outputFolder,
+	})
+	if err != nil {
+		return nil, err
+	}
+	text := fmt.Sprintf("Transcript saved to %s (video=%s, language=%s).\n\n%s", res.TextPath, res.VideoID, res.Language, res.Text)
+	return map[string]any{
+		"action":        "yttrans",
+		"url":           videoURL,
+		"language":      res.Language,
+		"output_folder": outputFolder,
+		"video_id":      res.VideoID,
+		"text_path":     res.TextPath,
+		"text":          text,
+	}, nil
+}
+
+func shouldRunDelegatedPreflight(action string) bool {
+	switch action {
+	case "ping", "close", "cleanup":
+		return false
+	default:
+		return true
+	}
 }
 
 func warnIfRefsInvalid(dst io.Writer, resp protocol.Response) {
@@ -188,7 +370,7 @@ func init() {
 	agentClientCmd.Flags().StringVar(&agentClientDaemonPath, "daemon", "", "Path to daemon binary")
 	agentClientCmd.Flags().BoolVar(&agentClientJSON, "json", false, "Print raw JSON response")
 	agentClientCmd.Flags().BoolVar(&agentClientDebug, "debug", false, "Enable debug output")
-	agentClientCmd.Flags().BoolVar(&agentClientDesktop, "desktop", false, "Autostart daemon in Windows desktop mode")
+	agentClientCmd.Flags().BoolVar(&agentClientDesktop, "desktop", false, "Autostart daemon in Windows desktop mode (WSL defaults to Windows roderik.exe delegation; set RODERIK_DESKTOP_NO_WINDOWS_DELEGATE=1 to opt out)")
 	agentClientCmd.Flags().StringVar(&agentClientProfile, "profile", "", "Windows Chrome profile directory to use")
 	agentClientCmd.Flags().StringVar(&agentClientProfileTitle, "profile-title", "", "Override the profile window title")
 	agentClientCmd.Flags().SetInterspersed(false)

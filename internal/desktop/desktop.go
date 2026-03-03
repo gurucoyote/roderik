@@ -83,36 +83,47 @@ func AttachToWindowsChrome(ctx context.Context, cfg AttachConfig) (AttachResult,
 		}
 	}
 
-	args0 := []string{
-		"/C", "start", "",
-		winChrome,
-		"--remote-debugging-port=9222",
-		"--remote-debugging-address=0.0.0.0",
-		"--user-data-dir=" + userDataDir,
-		"--no-first-run",
-		"--no-default-browser-check",
-		"--window-position=40,40",
-		"--window-size=1200,900",
-	}
-	if strings.TrimSpace(os.Getenv("RODERIK_DESKTOP_TABBED")) == "" {
-		startURL := strings.TrimSpace(os.Getenv("RODERIK_DESKTOP_START_URL"))
-		if startURL == "" {
-			startURL = "https://example.com/roderik-app"
-		}
-		args0 = append(args0, "--app="+startURL)
-	}
-	logf("spawning cmd.exe %v\n", args0)
-	cmd0 := exec.Command("cmd.exe", args0...)
-	if err := cmd0.Start(); err != nil {
+	args0 := buildWindowsChromeLaunchArgs(winChrome, userDataDir)
+	clearDevToolsActivePort(logf, userDataDir)
+	if err := startWindowsChrome(logf, winChrome, args0); err != nil {
 		return AttachResult{}, fmt.Errorf("failed to start Windows Chrome: %w", err)
 	}
 
-	wsURL, hostUsed, err := pollWebSocketURL(ctx, logf, pollConfig{})
-	if err != nil {
-		return AttachResult{}, err
+	// After launching, prefer profile-specific DevToolsActivePort so we don't
+	// accidentally attach to a different Chrome instance also listening on 9222.
+	if wsURL, hostUsed, ok := waitDevToolsFromActivePortForProfile(ctx, logf, userDataDir, pollConfig{}); ok {
+		return attachViaWebSocket(logf, wsURL, hostUsed)
 	}
 
-	return attachViaWebSocket(logf, wsURL, hostUsed)
+	if isWSL() && desktopRemoteDebugPort() == "0" {
+		fallbackPort := desktopFallbackDebugPort()
+		logf("dynamic DevTools attach unavailable; retrying with fixed fallback port %s\n", fallbackPort)
+		clearDevToolsActivePort(logf, userDataDir)
+		args1 := buildWindowsChromeLaunchArgsForPort(winChrome, userDataDir, fallbackPort)
+		if err := startWindowsChrome(logf, winChrome, args1); err == nil {
+			if wsURL, hostUsed, err := pollWebSocketURLForPort(ctx, logf, fallbackPort, pollConfig{}); err == nil {
+				return attachViaWebSocket(logf, wsURL, hostUsed)
+			}
+		}
+	}
+
+	if strings.TrimSpace(cfg.ProfileDir) == "" {
+		wsURL, hostUsed, err := pollWebSocketURL(ctx, logf, pollConfig{})
+		if err != nil {
+			return AttachResult{}, err
+		}
+		return attachViaWebSocket(logf, wsURL, hostUsed)
+	}
+
+	if isWSL() {
+		return AttachResult{}, fmt.Errorf(
+			"launched Chrome for profile %q but DevTools endpoint was unreachable from WSL; "+
+				"use native Windows `roderik.exe agent-daemon/agent-client` for desktop mode, "+
+				"or configure a Windows portproxy/firewall rule to expose the DevTools port to WSL",
+			profileDirName,
+		)
+	}
+	return AttachResult{}, fmt.Errorf("launched Chrome for profile %q but DevToolsActivePort did not become available", profileDirName)
 }
 
 type pollConfig struct {
@@ -121,6 +132,10 @@ type pollConfig struct {
 }
 
 func pollWebSocketURL(ctx context.Context, logf func(string, ...interface{}), cfg pollConfig) (string, string, error) {
+	return pollWebSocketURLForPort(ctx, logf, "9222", cfg)
+}
+
+func pollWebSocketURLForPort(ctx context.Context, logf func(string, ...interface{}), port string, cfg pollConfig) (string, string, error) {
 	hosts := []string{"127.0.0.1", "localhost"}
 	if isWSL() {
 		resolv, err := os.ReadFile("/etc/resolv.conf")
@@ -165,7 +180,7 @@ func pollWebSocketURL(ctx context.Context, logf func(string, ...interface{}), cf
 				return "", "", ctx.Err()
 			default:
 			}
-			u := fmt.Sprintf("http://%s:9222/json/version", h)
+			u := fmt.Sprintf("http://%s:%s/json/version", h, port)
 			logf("  polling %s (try %d/%d)\n", u, i+1, maxAttempts)
 			resp, err := http.Get(u)
 			if err != nil {
@@ -206,6 +221,23 @@ func pollWebSocketURL(ctx context.Context, logf func(string, ...interface{}), cf
 	return wsURL, hostUsed, nil
 }
 
+func startWindowsChrome(logf func(string, ...interface{}), winChrome string, args []string) error {
+	chromePath := winChrome
+	if runtime.GOOS != "windows" {
+		out, err := exec.Command("wslpath", "-u", winChrome).Output()
+		if err != nil {
+			return fmt.Errorf("wslpath conversion failed for chrome path %s: %w", winChrome, err)
+		}
+		chromePath = strings.TrimSpace(string(out))
+		if chromePath == "" {
+			return fmt.Errorf("empty chrome path after wslpath conversion")
+		}
+	}
+	logf("spawning chrome %s %v\n", chromePath, args)
+	cmd := exec.Command(chromePath, args...)
+	return cmd.Start()
+}
+
 func devToolsFromActivePort(logf func(string, ...interface{})) (string, string, bool) {
 	roots := windowsUserDataDirs(logf)
 	for _, root := range roots {
@@ -240,6 +272,34 @@ func devToolsFromActivePortForProfile(logf func(string, ...interface{}), userDat
 	}
 	if wsURL != "" {
 		return wsURL, hostUsed, true
+	}
+	return "", "", false
+}
+
+func waitDevToolsFromActivePortForProfile(ctx context.Context, logf func(string, ...interface{}), userDataDirWin string, cfg pollConfig) (string, string, bool) {
+	const (
+		defaultAttempts = 20
+		defaultPause    = 300 * time.Millisecond
+	)
+	maxAttempts := cfg.MaxAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = defaultAttempts
+	}
+	pause := cfg.Pause
+	if pause <= 0 {
+		pause = defaultPause
+	}
+	for i := 0; i < maxAttempts; i++ {
+		select {
+		case <-ctx.Done():
+			return "", "", false
+		default:
+		}
+		wsURL, hostUsed, ok := devToolsFromActivePortForProfile(logf, userDataDirWin)
+		if ok {
+			return wsURL, hostUsed, true
+		}
+		time.Sleep(pause)
 	}
 	return "", "", false
 }
@@ -321,6 +381,19 @@ func readDevToolsActivePort(userDataRootWin string) (int, string, bool) {
 		wsPath = strings.TrimSpace(lines[1])
 	}
 	return port, wsPath, true
+}
+
+func clearDevToolsActivePort(logf func(string, ...interface{}), userDataRootWin string) {
+	portPathWin := userDataRootWin + `\DevToolsActivePort`
+	portPath, err := WindowsToHostPath(portPathWin)
+	if err != nil {
+		return
+	}
+	if err := os.Remove(portPath); err != nil && !os.IsNotExist(err) {
+		if logf != nil {
+			logf("warning: failed to remove stale DevToolsActivePort %s: %v\n", portPath, err)
+		}
+	}
 }
 
 func probeDevToolsPort(logf func(string, ...interface{}), port int) (string, string, error) {
@@ -430,14 +503,8 @@ func attachViaWebSocket(logf func(string, ...interface{}), wsURL, hostUsed strin
 			logf("active page title: %s\n", info.Title)
 		}
 	} else if len(pages) == 0 {
-		newPage, err := browser.Page(proto.TargetCreateTarget{URL: ""})
-		if err != nil {
-			return AttachResult{}, fmt.Errorf("failed to open new Chrome page: %w", err)
-		}
-		page = newPage.Context(context.Background())
-		if err := (proto.PageBringToFront{}).Call(page); err != nil {
-			logf("warning: failed to bring page to front: %v\n", err)
-		}
+		// Avoid creating blank tabs/windows during attach; let caller retry/retarget.
+		logf("warning: attached browser has no pages yet\n")
 	} else {
 		page = pages[0].Context(context.Background())
 		if _, err := page.Activate(); err != nil {
@@ -457,6 +524,59 @@ func attachViaWebSocket(logf func(string, ...interface{}), wsURL, hostUsed strin
 		WSURL:    wsURL,
 		HostUsed: hostUsed,
 	}, nil
+}
+
+func desktopStartURL() string {
+	startURL := strings.TrimSpace(os.Getenv("RODERIK_DESKTOP_START_URL"))
+	if startURL == "" {
+		startURL = "https://example.com/roderik-app"
+	}
+	return startURL
+}
+
+func buildWindowsChromeLaunchArgs(winChrome, userDataDir string) []string {
+	return buildWindowsChromeLaunchArgsForPort(winChrome, userDataDir, desktopRemoteDebugPort())
+}
+
+func buildWindowsChromeLaunchArgsForPort(_ string, userDataDir, debugPort string) []string {
+	args := []string{
+		"--remote-debugging-port=" + debugPort,
+		"--remote-debugging-address=0.0.0.0",
+		"--user-data-dir=" + userDataDir,
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--window-position=40,40",
+		"--window-size=1200,900",
+	}
+	startURL := desktopStartURL()
+	if strings.TrimSpace(os.Getenv("RODERIK_DESKTOP_TABBED")) == "" {
+		return append(args, "--app="+startURL)
+	}
+	// In tabbed mode still pass an explicit URL to avoid a blank new-tab startup.
+	return append(args, startURL)
+}
+
+func desktopRemoteDebugPort() string {
+	// Default to dynamic port assignment to avoid fixed-port cross-session collisions.
+	override := strings.TrimSpace(os.Getenv("RODERIK_DESKTOP_REMOTE_DEBUGGING_PORT"))
+	if override == "" {
+		return "0"
+	}
+	if _, err := strconv.Atoi(override); err != nil {
+		return "0"
+	}
+	return override
+}
+
+func desktopFallbackDebugPort() string {
+	override := strings.TrimSpace(os.Getenv("RODERIK_DESKTOP_REMOTE_DEBUGGING_FALLBACK_PORT"))
+	if override == "" {
+		return "9222"
+	}
+	if _, err := strconv.Atoi(override); err != nil {
+		return "9222"
+	}
+	return override
 }
 
 func pickBestTargetPage(browser *rod.Browser) (*rod.Page, error) {

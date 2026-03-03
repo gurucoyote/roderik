@@ -30,7 +30,13 @@ roderik agent-daemon [flags]
 - `--desktop` attaches to a Windows desktop Chrome instance instead of launching headless.
 - `--profile` selects the Windows Chrome profile directory (defaults to `Roderik-<session>`; `Roderik` for the default session).
 - `--profile-title` overrides the friendly profile title (best effort).
-- When `--desktop` is set, the daemon first tries to attach to an already-running Chrome DevTools endpoint for the selected profile (via `DevToolsActivePort`); if none is found it launches Chrome. If no profile is set, it may also probe an existing `9222` endpoint.
+- When `--desktop` is set, the daemon first tries to attach to an already-running Chrome DevTools endpoint for the selected profile (via `DevToolsActivePort`); if none is found it launches Chrome with a dynamic remote-debugging port (`--remote-debugging-port=0`) and then re-attaches via that profile's `DevToolsActivePort`.
+- If no profile is set, compatibility probing of existing fixed-port endpoints may still be used as fallback.
+- On WSL, desktop-mode `agent-daemon`/`agent-client` commands are delegated to Windows `roderik.exe` (when available) so desktop automation runs natively on Windows instead of relying on WSL->Windows DevTools loopback reachability.
+- Set `RODERIK_DESKTOP_NO_WINDOWS_DELEGATE=1` to force local (Linux-side) desktop attach attempts from WSL for debugging only.
+- Set `RODERIK_WINDOWS_EXE=/path/to/roderik.exe` to pin the delegated Windows binary.
+- Delegated runs emit a stderr diagnostic in the form `[desktop] WSL delegation enabled; running Windows binary: ...` so the execution path is explicit in logs.
+- For delegated `agent-client --desktop` commands, a preflight ping compares delegated Windows build/protocol against the local Linux CLI build/protocol and fails early with remediation text when incompatible.
 
 ### Client
 ```
@@ -41,6 +47,7 @@ roderik agent-client <command> [args...]
 - `--session` selects the session name.
 - Auto-starts the daemon if it is not already running, launching it detached so it survives the client exit.
 - `--desktop`, `--profile`, and `--profile-title` are forwarded when auto-starting the daemon; if `--profile` is omitted, the daemon derives it from the session name.
+- For desktop mode, idempotent read actions (`ping`, `snapshot`, `get`, `content`) use bounded auto-retry in the client on transient transport failures and transient daemon timeout/target-closed errors.
 
 ## Transport & Protocol
 
@@ -115,6 +122,7 @@ Future work.
 ### Session
 - `ping`
 - `close`
+- `cleanup` (close session-owned page targets, close browser, and report verification state)
 
 ## Snapshot + Refs Design
 
@@ -175,6 +183,9 @@ Reuse:
 
 ## Open Decisions
 - Depth of Phase 1 command parity with agent-browser.
+
+## MCP Migration Reference
+- See `docs/mcp-agent-parity-matrix.md` for the current MCP→new-architecture parity decisions, cutover-critical subset, and owner tickets.
 
 ## Future Command Ideas
 - `select <sel|@ref> <value...>`
