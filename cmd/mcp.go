@@ -16,6 +16,7 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 	"github.com/spf13/cobra"
+	"roderik/internal/agent/protocol"
 	aitools "roderik/internal/ai/tools"
 	"roderik/internal/appdirs"
 )
@@ -113,6 +114,7 @@ func runMCP(cmd *cobra.Command, args []string) {
 		"1.0.0",
 		server.WithToolCapabilities(true),
 	)
+	daemonRuntime := newMCPDaemonRuntime()
 
 	if loadURLToolEnabled() {
 		s.AddTool(
@@ -120,21 +122,19 @@ func runMCP(cmd *cobra.Command, args []string) {
 				"load_url",
 				mcp.WithDescription("Load a webpage at the given URL and set it as the current page for subsequent tools"),
 				mcp.WithString("url", mcp.Required(), mcp.Description("the URL of the webpage to load")),
+				mcp.WithString("backend", mcp.Description("optional backend override: headless or desktop"), mcp.Enum("headless", "desktop")),
 			),
 			func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				log.Printf("[MCP] TOOL load_url CALLED args=%#v", req.Params.Arguments)
 				start := time.Now()
-				res, err := aitools.Call(ctx, "load_url", req.Params.Arguments)
-				logToolTiming("load_url", start, res, err)
+				text, err := runMCPLoadURLTool(ctx, daemonRuntime, req.Params.Arguments)
+				dummy := aitools.Result{Text: text}
+				logToolTiming("load_url", start, dummy, err)
 				if err != nil {
 					return nil, err
 				}
-				out, err := resultToMCP(res)
-				if err != nil {
-					return nil, err
-				}
-				log.Printf("[MCP] TOOL load_url RESULT: %q", res.Text)
-				return out, nil
+				log.Printf("[MCP] TOOL load_url RESULT: %q", text)
+				return mcp.NewToolResultText(text), nil
 			},
 		)
 	}
@@ -151,21 +151,19 @@ func runMCP(cmd *cobra.Command, args []string) {
 				"url",
 				mcp.Description("optional URL to load first; overrides the current element"),
 			),
+			mcp.WithString("backend", mcp.Description("optional backend override: headless or desktop"), mcp.Enum("headless", "desktop")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			log.Printf("[MCP] TOOL get_html CALLED args=%#v", req.Params.Arguments)
 			start := time.Now()
-			res, err := aitools.Call(ctx, "get_html", req.Params.Arguments)
-			logToolTiming("get_html", start, res, err)
+			text, err := runMCPGetHTMLTool(ctx, daemonRuntime, req.Params.Arguments)
+			dummy := aitools.Result{Text: text}
+			logToolTiming("get_html", start, dummy, err)
 			if err != nil {
 				return nil, err
 			}
-			out, err := resultToMCP(res)
-			if err != nil {
-				return nil, err
-			}
-			log.Printf("[MCP] TOOL get_html RESULT length=%d", len(res.Text))
-			return out, nil
+			log.Printf("[MCP] TOOL get_html RESULT length=%d", len(text))
+			return mcp.NewToolResultText(text), nil
 		},
 	)
 
@@ -263,19 +261,16 @@ func runMCP(cmd *cobra.Command, args []string) {
 			mcp.WithNumber("limit", mcp.Description("maximum number of entries to return (default 20, capped at 1000)")),
 			mcp.WithNumber("offset", mcp.Description("number of matching entries to skip before returning results")),
 			mcp.WithBoolean("tail", mcp.Description("when true (default) return the newest matching entries")),
+			mcp.WithString("backend", mcp.Description("optional backend override: headless or desktop"), mcp.Enum("headless", "desktop")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			log.Printf("[MCP] TOOL network_list CALLED args=%#v", req.Params.Arguments)
-			res, err := aitools.Call(ctx, "network_list", req.Params.Arguments)
+			text, err := runMCPNetworkListTool(ctx, daemonRuntime, req.Params.Arguments)
 			if err != nil {
 				return nil, err
 			}
-			out, err := resultToMCP(res)
-			if err != nil {
-				return nil, err
-			}
-			log.Printf("[MCP] TOOL network_list RESULT length=%d", len(res.Text))
-			return out, nil
+			log.Printf("[MCP] TOOL network_list RESULT length=%d", len(text))
+			return mcp.NewToolResultText(text), nil
 		},
 	)
 
@@ -291,21 +286,13 @@ func runMCP(cmd *cobra.Command, args []string) {
 			mcp.WithString("filename_suffix", mcp.Description("optional suffix appended before the file extension")),
 			mcp.WithBoolean("filename_timestamp", mcp.Description("include a timestamp in the filename")),
 			mcp.WithString("timestamp_format", mcp.Description("time format used when filename_timestamp is true (Go layout)")),
+			mcp.WithString("backend", mcp.Description("optional backend override: headless or desktop"), mcp.Enum("headless", "desktop")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			log.Printf("[MCP] TOOL network_save CALLED args=%#v", req.Params.Arguments)
-			res, err := aitools.Call(ctx, "network_save", req.Params.Arguments)
+			out, err := runMCPNetworkSaveTool(ctx, daemonRuntime, req.Params.Arguments)
 			if err != nil {
 				return nil, err
-			}
-			out, err := resultToMCP(res)
-			if err != nil {
-				return nil, err
-			}
-			if res.Binary != nil {
-				log.Printf("[MCP] TOOL network_save RESULT binary length=%d", len(res.Binary))
-			} else {
-				log.Printf("[MCP] TOOL network_save RESULT %q", res.Text)
 			}
 			return out, nil
 		},
@@ -316,19 +303,16 @@ func runMCP(cmd *cobra.Command, args []string) {
 			"network_set_logging",
 			mcp.WithDescription("Enable, disable, or query network activity logging without restarting Roderik."),
 			mcp.WithBoolean("enabled", mcp.Description("optional flag; when provided sets logging state to the given value")),
+			mcp.WithString("backend", mcp.Description("optional backend override: headless or desktop"), mcp.Enum("headless", "desktop")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			log.Printf("[MCP] TOOL network_set_logging CALLED args=%#v", req.Params.Arguments)
-			res, err := aitools.Call(ctx, "network_set_logging", req.Params.Arguments)
+			text, err := runMCPNetworkSetLoggingTool(ctx, daemonRuntime, req.Params.Arguments)
 			if err != nil {
 				return nil, err
 			}
-			out, err := resultToMCP(res)
-			if err != nil {
-				return nil, err
-			}
-			log.Printf("[MCP] TOOL network_set_logging RESULT %q", res.Text)
-			return out, nil
+			log.Printf("[MCP] TOOL network_set_logging RESULT %q", text)
+			return mcp.NewToolResultText(text), nil
 		},
 	)
 
@@ -399,6 +383,9 @@ func runMCP(cmd *cobra.Command, args []string) {
 		func(ctx context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			shutdownOnce.Do(func() {
 				go func() {
+					if err := daemonRuntime.shutdownOpenedSessions(ctx); err != nil {
+						log.Printf("[MCP] managed daemon shutdown warning: %v", err)
+					}
 					time.Sleep(200 * time.Millisecond) // allow stdio response to flush
 					log.Printf("[MCP] shutdown requested – exiting")
 					os.Exit(0)
@@ -418,14 +405,7 @@ func runMCP(cmd *cobra.Command, args []string) {
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			log.Printf("[MCP] TOOL duck CALLED args=%#v", req.Params.Arguments)
-			// unwrap arguments
-			q, _ := req.Params.Arguments["query"].(string)
-			n := numResults
-			if v, ok := req.Params.Arguments["num"].(float64); ok {
-				n = int(v)
-			}
-			// invoke the same logic as the CLI
-			out, err := searchDuck(q, n)
+			out, err := runMCPDuckTool(req.Params.Arguments)
 			if err != nil {
 				log.Printf("[MCP] TOOL duck ERROR: %v", err)
 				return nil, fmt.Errorf("duck tool failed: %w", err)
@@ -446,11 +426,12 @@ func runMCP(cmd *cobra.Command, args []string) {
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			log.Printf("[MCP] TOOL yttrans CALLED args=%#v", req.Params.Arguments)
-			res, err := aitools.Call(ctx, "yttrans", req.Params.Arguments)
+			out, err := runMCPYTTransTool(req.Params.Arguments)
 			if err != nil {
-				return nil, err
+				log.Printf("[MCP] TOOL yttrans ERROR: %v", err)
+				return nil, fmt.Errorf("yttrans tool failed: %w", err)
 			}
-			return resultToMCP(res)
+			return mcp.NewToolResultText(out), nil
 		},
 	)
 
@@ -665,14 +646,15 @@ Wrap your code in an IIFE that returns a JSON‐serializable value. Example:
 				"showErrors",
 				mcp.Description("if true, return any evaluation errors in the tool result text"),
 			),
+			mcp.WithString("backend", mcp.Description("optional backend override: headless or desktop"), mcp.Enum("headless", "desktop")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			log.Printf("[MCP] TOOL run_js CALLED args=%#v", req.Params.Arguments)
-			res, err := aitools.Call(ctx, "run_js", req.Params.Arguments)
+			text, err := runMCPRunJSTool(ctx, daemonRuntime, req.Params.Arguments)
 			if err != nil {
 				return nil, err
 			}
-			return resultToMCP(res)
+			return mcp.NewToolResultText(text), nil
 		},
 	)
 
@@ -727,6 +709,264 @@ func resultToMCP(res aitools.Result) (*mcp.CallToolResult, error) {
 		}, nil
 	}
 	return mcp.NewToolResultText(res.Text), nil
+}
+
+func runMCPDuckTool(args map[string]any) (string, error) {
+	if err := rejectBackendOverrideForClientOnly("duck", args); err != nil {
+		return "", err
+	}
+	payload, err := executeClientOnlyAction("duck", args)
+	if err != nil {
+		return "", err
+	}
+	text, _ := payload["text"].(string)
+	return text, nil
+}
+
+func runMCPYTTransTool(args map[string]any) (string, error) {
+	if err := rejectBackendOverrideForClientOnly("yttrans", args); err != nil {
+		return "", err
+	}
+	payload, err := executeClientOnlyAction("yttrans", args)
+	if err != nil {
+		return "", err
+	}
+	text, _ := payload["text"].(string)
+	return text, nil
+}
+
+func rejectBackendOverrideForClientOnly(action string, args map[string]any) error {
+	backend := strings.TrimSpace(stringArgFromAny(args["backend"]))
+	if backend != "" {
+		return fmt.Errorf("%s is client-only and does not support backend override", action)
+	}
+	session := strings.TrimSpace(stringArgFromAny(args["session"]))
+	if session != "" {
+		return fmt.Errorf("%s is client-only and does not support session override", action)
+	}
+	return nil
+}
+
+func stringArgFromAny(value any) string {
+	switch raw := value.(type) {
+	case string:
+		return raw
+	case fmt.Stringer:
+		return raw.String()
+	default:
+		return ""
+	}
+}
+
+func runMCPNetworkListTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (string, error) {
+	payload, err := runMCPDaemonAction(ctx, runtime, "network-list", args, mcpBackendHeadless)
+	if err != nil {
+		return "", err
+	}
+	raw, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return "", fmt.Errorf("network_list: marshal response: %w", err)
+	}
+	return string(raw), nil
+}
+
+func runMCPLoadURLTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (string, error) {
+	payload, err := runMCPDaemonAction(ctx, runtime, "open", args, mcpBackendHeadless)
+	if err != nil {
+		return "", err
+	}
+	targetURL := strings.TrimSpace(stringArgFromAny(payload["url"]))
+	if targetURL == "" {
+		targetURL = strings.TrimSpace(stringArgFromAny(args["url"]))
+	}
+	return fmt.Sprintf("navigated to %s", targetURL), nil
+}
+
+func runMCPGetHTMLTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (string, error) {
+	openURL := strings.TrimSpace(stringArgFromAny(args["url"]))
+	if openURL != "" {
+		if _, err := runMCPDaemonAction(ctx, runtime, "open", map[string]any{
+			"url":     openURL,
+			"backend": args["backend"],
+		}, mcpBackendHeadless); err != nil {
+			return "", err
+		}
+	}
+	payload, err := runMCPDaemonAction(ctx, runtime, "content", args, mcpBackendHeadless)
+	if err != nil {
+		return "", err
+	}
+	html := stringArgFromAny(payload["html"])
+	return html, nil
+}
+
+func runMCPRunJSTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (string, error) {
+	payload, err := runMCPDaemonAction(ctx, runtime, "evaluate", args, mcpBackendHeadless)
+	if err != nil {
+		showErrors, _ := toBoolAny(args["showErrors"])
+		if showErrors {
+			return fmt.Sprintf("run_js execution error: %v", err), nil
+		}
+		return "", err
+	}
+	result := payload["result"]
+	raw, err := json.Marshal(result)
+	if err != nil {
+		showErrors, _ := toBoolAny(args["showErrors"])
+		if showErrors {
+			return fmt.Sprintf("run_js JSON marshal error: %v", err), nil
+		}
+		return "", fmt.Errorf("run_js JSON marshal error: %w", err)
+	}
+	return string(raw), nil
+}
+
+func runMCPNetworkSetLoggingTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (string, error) {
+	payload, err := runMCPDaemonAction(ctx, runtime, "network-set-logging", args, mcpBackendHeadless)
+	if err != nil {
+		return "", err
+	}
+	message, _ := payload["message"].(string)
+	if message == "" {
+		raw, _ := json.Marshal(payload)
+		message = string(raw)
+	}
+	return message, nil
+}
+
+func runMCPNetworkSaveTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (*mcp.CallToolResult, error) {
+	payload, err := runMCPDaemonAction(ctx, runtime, "network-save", args, mcpBackendHeadless)
+	if err != nil {
+		return nil, err
+	}
+	mode := strings.ToLower(strings.TrimSpace(stringArgFromAny(payload["mode"])))
+	contentType := stringArgFromAny(payload["content_type"])
+	text := stringArgFromAny(payload["text"])
+
+	if mode == "binary" {
+		encoded := stringArgFromAny(payload["content_base64"])
+		decoded, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			return nil, fmt.Errorf("network_save: decode binary: %w", err)
+		}
+		return resultToMCP(aitools.Result{
+			Text:        text,
+			Binary:      decoded,
+			ContentType: contentType,
+		})
+	}
+
+	return resultToMCP(aitools.Result{
+		Text:        text,
+		FilePath:    stringArgFromAny(payload["file_path"]),
+		ContentType: contentType,
+	})
+}
+
+func runMCPDaemonAction(
+	ctx context.Context,
+	runtime *mcpDaemonRuntime,
+	action string,
+	args map[string]any,
+	defaultBackend mcpBackend,
+) (map[string]any, error) {
+	if runtime == nil {
+		return nil, fmt.Errorf("%s: daemon runtime unavailable", action)
+	}
+	backend, err := resolveBackendFromArgs(args, defaultBackend)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", action, err)
+	}
+	if err := runtime.ensureBackendSession(ctx, backend); err != nil {
+		return nil, fmt.Errorf("%s: ensure backend %s: %w", action, backend, err)
+	}
+	cfg, err := runtime.backendConfig(backend)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", action, err)
+	}
+
+	params := stripBackendRoutingParams(args)
+	rawParams, err := json.Marshal(params)
+	if err != nil {
+		return nil, fmt.Errorf("%s: encode params: %w", action, err)
+	}
+	req := protocol.Request{
+		Version: protocol.Version,
+		ID:      fmt.Sprintf("mcp-%s-%d", action, time.Now().UnixNano()),
+		Action:  action,
+		Params:  rawParams,
+	}
+	resp, err := runtime.send(ctx, cfg, req)
+	if err != nil {
+		return nil, fmt.Errorf("%s: send failed: %w", action, err)
+	}
+	if resp.Success == nil || !*resp.Success {
+		msg := strings.TrimSpace(resp.Error)
+		if msg == "" {
+			msg = "daemon request failed"
+		}
+		return nil, fmt.Errorf("%s: %s", action, msg)
+	}
+	if len(resp.Data) == 0 {
+		return map[string]any{}, nil
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(resp.Data, &payload); err != nil {
+		return nil, fmt.Errorf("%s: decode response: %w", action, err)
+	}
+	return payload, nil
+}
+
+func resolveBackendFromArgs(args map[string]any, defaultBackend mcpBackend) (mcpBackend, error) {
+	if args == nil {
+		return defaultBackend, nil
+	}
+	if session := strings.TrimSpace(stringArgFromAny(args["session"])); session != "" {
+		return "", fmt.Errorf("session override is not supported; use backend override")
+	}
+	backend := strings.ToLower(strings.TrimSpace(stringArgFromAny(args["backend"])))
+	if backend == "" {
+		return defaultBackend, nil
+	}
+	switch mcpBackend(backend) {
+	case mcpBackendHeadless, mcpBackendDesktop:
+		return mcpBackend(backend), nil
+	default:
+		return "", fmt.Errorf("unsupported backend %q", backend)
+	}
+}
+
+func stripBackendRoutingParams(args map[string]any) map[string]any {
+	if args == nil {
+		return map[string]any{}
+	}
+	out := make(map[string]any, len(args))
+	for key, value := range args {
+		if key == "backend" || key == "session" {
+			continue
+		}
+		out[key] = value
+	}
+	return out
+}
+
+func toBoolAny(value any) (bool, bool) {
+	switch typed := value.(type) {
+	case bool:
+		return typed, true
+	case string:
+		switch strings.ToLower(strings.TrimSpace(typed)) {
+		case "1", "true", "yes", "on":
+			return true, true
+		case "0", "false", "no", "off":
+			return false, true
+		}
+	case float64:
+		return typed != 0, true
+	case int:
+		return typed != 0, true
+	}
+	return false, false
 }
 
 func logToolTiming(name string, start time.Time, res aitools.Result, err error) {

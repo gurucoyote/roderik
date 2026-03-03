@@ -38,6 +38,8 @@ func ParseCommand(args []string) (ParsedCommand, error) {
 		return parseCloseTab(args[1:])
 	case "close-empty":
 		return ParsedCommand{Action: "close-empty"}, nil
+	case "cleanup":
+		return ParsedCommand{Action: "cleanup"}, nil
 	case "bring-to-front", "bringtofront":
 		return ParsedCommand{Action: "bring-to-front"}, nil
 	case "click":
@@ -54,6 +56,16 @@ func ParseCommand(args []string) (ParsedCommand, error) {
 		return parseContent(args[0], args[1:])
 	case "evaluate", "run_js":
 		return parseEvaluate(args[0], args[1:])
+	case "duck":
+		return parseDuck(args[1:])
+	case "yttrans":
+		return parseYTTrans(args[1:])
+	case "network-list":
+		return parseNetworkList(args[1:])
+	case "network-save":
+		return parseNetworkSave(args[1:])
+	case "network-set-logging":
+		return parseNetworkSetLogging(args[1:])
 	case "close":
 		return ParsedCommand{Action: "close"}, nil
 	default:
@@ -246,6 +258,198 @@ func parseEvaluate(action string, args []string) (ParsedCommand, error) {
 		action = "evaluate"
 	}
 	return ParsedCommand{Action: action, Params: map[string]any{"script": strings.Join(args, " ")}}, nil
+}
+
+func parseDuck(args []string) (ParsedCommand, error) {
+	fs := flag.NewFlagSet("duck", flag.ContinueOnError)
+	fs.SetOutput(ioDiscard{})
+	num := fs.Int("num", 20, "number of results")
+	fs.IntVar(num, "m", 20, "number of results")
+	if err := fs.Parse(args); err != nil {
+		return ParsedCommand{}, err
+	}
+	query := strings.TrimSpace(strings.Join(fs.Args(), " "))
+	if query == "" {
+		return ParsedCommand{}, fmt.Errorf("duck requires query")
+	}
+	params := map[string]any{"query": query}
+	if *num > 0 {
+		params["num"] = *num
+	}
+	return ParsedCommand{Action: "duck", Params: params}, nil
+}
+
+func parseYTTrans(args []string) (ParsedCommand, error) {
+	fs := flag.NewFlagSet("yttrans", flag.ContinueOnError)
+	fs.SetOutput(ioDiscard{})
+	language := fs.String("language", "", "language code")
+	fs.StringVar(language, "l", "", "language code")
+	outputFolder := fs.String("output-folder", "", "output folder")
+	fs.StringVar(outputFolder, "o", "", "output folder")
+	if err := fs.Parse(args); err != nil {
+		return ParsedCommand{}, err
+	}
+	if fs.NArg() < 1 {
+		return ParsedCommand{}, fmt.Errorf("yttrans requires url")
+	}
+	url := strings.TrimSpace(fs.Arg(0))
+	if url == "" {
+		return ParsedCommand{}, fmt.Errorf("yttrans requires url")
+	}
+	params := map[string]any{"url": url}
+	if value := strings.TrimSpace(*language); value != "" {
+		params["language"] = value
+	}
+	if value := strings.TrimSpace(*outputFolder); value != "" {
+		params["output_folder"] = value
+	}
+	return ParsedCommand{Action: "yttrans", Params: params}, nil
+}
+
+func parseNetworkList(args []string) (ParsedCommand, error) {
+	fs := flag.NewFlagSet("network-list", flag.ContinueOnError)
+	fs.SetOutput(ioDiscard{})
+	limit := fs.Int("limit", 0, "result limit")
+	offset := fs.Int("offset", 0, "offset")
+	tail := fs.Bool("tail", true, "tail mode")
+
+	statuses := multiStringFlag{}
+	mimes := multiStringFlag{}
+	suffixes := multiStringFlag{}
+	contains := multiStringFlag{}
+	methods := multiStringFlag{}
+	domains := multiStringFlag{}
+	types := multiStringFlag{}
+
+	fs.Var(&statuses, "status", "status code filter")
+	fs.Var(&mimes, "mime", "mime filter")
+	fs.Var(&suffixes, "suffix", "suffix filter")
+	fs.Var(&contains, "contains", "contains filter")
+	fs.Var(&methods, "method", "method filter")
+	fs.Var(&domains, "domain", "domain filter")
+	fs.Var(&types, "type", "resource type filter")
+
+	if err := fs.Parse(args); err != nil {
+		return ParsedCommand{}, err
+	}
+
+	params := map[string]any{}
+	if *limit > 0 {
+		params["limit"] = *limit
+	}
+	if *offset > 0 {
+		params["offset"] = *offset
+	}
+	if !*tail {
+		params["tail"] = false
+	}
+	if values := statuses.values(); len(values) > 0 {
+		var parsed []int
+		for _, value := range values {
+			number, err := strconv.Atoi(value)
+			if err != nil {
+				return ParsedCommand{}, fmt.Errorf("network-list: invalid status %q", value)
+			}
+			parsed = append(parsed, number)
+		}
+		params["status"] = parsed
+	}
+	if values := mimes.values(); len(values) > 0 {
+		params["mime"] = values
+	}
+	if values := suffixes.values(); len(values) > 0 {
+		params["suffix"] = values
+	}
+	if values := contains.values(); len(values) > 0 {
+		params["contains"] = values
+	}
+	if values := methods.values(); len(values) > 0 {
+		params["method"] = values
+	}
+	if values := domains.values(); len(values) > 0 {
+		params["domain"] = values
+	}
+	if values := types.values(); len(values) > 0 {
+		params["type"] = values
+	}
+	return ParsedCommand{Action: "network-list", Params: params}, nil
+}
+
+func parseNetworkSave(args []string) (ParsedCommand, error) {
+	fs := flag.NewFlagSet("network-save", flag.ContinueOnError)
+	fs.SetOutput(ioDiscard{})
+	saveDir := fs.String("save-dir", "", "output directory")
+	returnMode := fs.String("return", "file", "return mode")
+	filename := fs.String("filename", "", "filename override")
+	if err := fs.Parse(args); err != nil {
+		return ParsedCommand{}, err
+	}
+	if fs.NArg() < 1 {
+		return ParsedCommand{}, fmt.Errorf("network-save requires request id")
+	}
+	requestID := strings.TrimSpace(fs.Arg(0))
+	if requestID == "" {
+		return ParsedCommand{}, fmt.Errorf("network-save requires request id")
+	}
+
+	params := map[string]any{
+		"request_id": requestID,
+	}
+	if value := strings.TrimSpace(*saveDir); value != "" {
+		params["save_dir"] = value
+	}
+	if value := strings.TrimSpace(*returnMode); value != "" {
+		params["return"] = value
+	}
+	if value := strings.TrimSpace(*filename); value != "" {
+		params["filename"] = value
+	}
+	return ParsedCommand{Action: "network-save", Params: params}, nil
+}
+
+func parseNetworkSetLogging(args []string) (ParsedCommand, error) {
+	if len(args) == 0 {
+		return ParsedCommand{Action: "network-set-logging"}, nil
+	}
+	value := strings.TrimSpace(strings.ToLower(args[0]))
+	var enabled bool
+	switch value {
+	case "true", "1", "on", "enable", "enabled", "yes":
+		enabled = true
+	case "false", "0", "off", "disable", "disabled", "no":
+		enabled = false
+	default:
+		return ParsedCommand{}, fmt.Errorf("network-set-logging expects boolean enabled value")
+	}
+	return ParsedCommand{Action: "network-set-logging", Params: map[string]any{"enabled": enabled}}, nil
+}
+
+type multiStringFlag []string
+
+func (m *multiStringFlag) String() string {
+	return strings.Join(*m, ",")
+}
+
+func (m *multiStringFlag) Set(value string) error {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return nil
+	}
+	*m = append(*m, trimmed)
+	return nil
+}
+
+func (m *multiStringFlag) values() []string {
+	if len(*m) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(*m))
+	for _, value := range *m {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 func parseScreenshot(args []string) (ParsedCommand, error) {

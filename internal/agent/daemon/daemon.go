@@ -53,14 +53,18 @@ type Config struct {
 }
 
 type Session struct {
-	mu             sync.Mutex
-	initMu         sync.Mutex
-	opMu           sync.Mutex
-	Browser        *rod.Browser
-	Page           *rod.Page
-	Refs           map[string]snapshot.Ref
-	RefsValid      bool
-	RefsGeneration int
+	mu                    sync.Mutex
+	initMu                sync.Mutex
+	opMu                  sync.Mutex
+	Browser               *rod.Browser
+	Page                  *rod.Page
+	Refs                  map[string]snapshot.Ref
+	RefsValid             bool
+	RefsGeneration        int
+	NetworkLog            *networkEventLog
+	NetworkLoggingEnabled bool
+	pageEventID           pageIdentity
+	pageEventReady        bool
 }
 
 type Server struct {
@@ -173,9 +177,11 @@ func runWithServer(ctx context.Context, cfg Config, server *Server) error {
 
 func NewSession() *Session {
 	return &Session{
-		Refs:           make(map[string]snapshot.Ref),
-		RefsValid:      false,
-		RefsGeneration: 0,
+		Refs:                  make(map[string]snapshot.Ref),
+		RefsValid:             false,
+		RefsGeneration:        0,
+		NetworkLog:            newNetworkEventLog(),
+		NetworkLoggingEnabled: true,
 	}
 }
 
@@ -404,6 +410,8 @@ func dispatch(ctx context.Context, line []byte, session *Session, cfg Config, se
 		return handleCloseTab(ctx, req, session, cfg)
 	case "close-empty":
 		return handleCloseEmpty(ctx, req, session, cfg)
+	case "cleanup":
+		return handleCleanup(ctx, req, session, cfg)
 	case "bring-to-front":
 		return handleBringToFront(ctx, req, session, cfg)
 	case "open":
@@ -424,6 +432,12 @@ func dispatch(ctx context.Context, line []byte, session *Session, cfg Config, se
 		return handlePress(ctx, req, session, cfg)
 	case "wait":
 		return handleWait(ctx, req, session, cfg)
+	case "network-list":
+		return handleNetworkList(req, session)
+	case "network-save":
+		return handleNetworkSave(req, session)
+	case "network-set-logging":
+		return handleNetworkSetLogging(req, session)
 	default:
 		return errorResponse(req.ID, fmt.Errorf("unknown action %q", req.Action))
 	}
@@ -690,6 +704,91 @@ func handleCloseEmpty(ctx context.Context, req protocol.Request, session *Sessio
 	})
 }
 
+func handleCleanup(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	if session == nil {
+		return successResponseWithRefs(req.ID, session, map[string]any{
+			"verified":   true,
+			"no_session": true,
+		})
+	}
+
+	session.mu.Lock()
+	browser := session.Browser
+	session.mu.Unlock()
+
+	if browser == nil {
+		clearRefs(session)
+		return successResponseWithRefs(req.ID, session, map[string]any{
+			"verified":       true,
+			"closed_count":   0,
+			"failed_ids":     []string{},
+			"remaining_tabs": 0,
+			"devtools_live":  false,
+			"reason":         "no session browser",
+		})
+	}
+
+	targets, err := listPageTargets(browser)
+	if err != nil {
+		targets = nil
+	}
+
+	closed := make([]string, 0, len(targets))
+	failed := make([]string, 0)
+	targetCloseTimeout := 2 * time.Second
+	browserCloseTimeout := 3 * time.Second
+	for _, info := range targets {
+		if info == nil || info.TargetID == "" {
+			continue
+		}
+		targetID := info.TargetID
+		result, closeErr := (proto.TargetCloseTarget{TargetID: targetID}).Call(browser.Timeout(targetCloseTimeout))
+		if closeErr != nil || result == nil || !result.Success {
+			page, pageErr := browser.Timeout(targetCloseTimeout).PageFromTarget(targetID)
+			if pageErr == nil {
+				if err := page.Timeout(targetCloseTimeout).Close(); err == nil {
+					closed = append(closed, string(targetID))
+					continue
+				}
+			}
+			failed = append(failed, string(targetID))
+			continue
+		}
+		closed = append(closed, string(targetID))
+	}
+
+	remainingTabs := 0
+	if after, afterErr := listPageTargets(browser.Timeout(targetCloseTimeout)); afterErr == nil {
+		remainingTabs = len(after)
+	}
+
+	closeErr := browser.Timeout(browserCloseTimeout).Close()
+	if closeErr != nil {
+		log.Printf("[AGENT] cleanup browser close warning: %v", closeErr)
+	}
+
+	clearSessionBrowser(session)
+	clearRefs(session)
+
+	devtoolsLive := false
+	if cfg.Desktop {
+		if _, ok := fallbackDevToolsURL(cfg); ok {
+			devtoolsLive = true
+		}
+	}
+
+	verified := len(failed) == 0 && remainingTabs == 0 && closeErr == nil && !devtoolsLive
+	return successResponseWithRefs(req.ID, session, map[string]any{
+		"verified":       verified,
+		"closed_count":   len(closed),
+		"closed_ids":     closed,
+		"failed_ids":     failed,
+		"remaining_tabs": remainingTabs,
+		"browser_closed": closeErr == nil,
+		"devtools_live":  devtoolsLive,
+	})
+}
+
 type openParams struct {
 	URL string `json:"url"`
 }
@@ -879,7 +978,7 @@ func handleGet(ctx context.Context, req protocol.Request, session *Session, cfg 
 					value = url
 					break
 				}
-				if url, ok := fallbackDevToolsURL(); ok {
+				if url, ok := fallbackDevToolsURL(cfg); ok {
 					value = url
 					break
 				}
@@ -891,7 +990,7 @@ func handleGet(ctx context.Context, req protocol.Request, session *Session, cfg 
 				value = url
 				break
 			}
-			if url, ok := fallbackDevToolsURL(); ok {
+			if url, ok := fallbackDevToolsURL(cfg); ok {
 				value = url
 				break
 			}
@@ -905,7 +1004,7 @@ func handleGet(ctx context.Context, req protocol.Request, session *Session, cfg 
 					value = titleValue
 					break
 				}
-				if titleValue, ok := fallbackDevToolsTitle(); ok {
+				if titleValue, ok := fallbackDevToolsTitle(cfg); ok {
 					value = titleValue
 					break
 				}
@@ -921,7 +1020,7 @@ func handleGet(ctx context.Context, req protocol.Request, session *Session, cfg 
 				value = titleValue
 				break
 			}
-			if titleValue, ok := fallbackDevToolsTitle(); ok {
+			if titleValue, ok := fallbackDevToolsTitle(cfg); ok {
 				value = titleValue
 				break
 			}
@@ -1130,8 +1229,8 @@ type devtoolsTarget struct {
 	Title string `json:"title"`
 }
 
-func fallbackDevToolsURL() (string, bool) {
-	targets, err := devtoolsTargets()
+func fallbackDevToolsURL(cfg Config) (string, bool) {
+	targets, err := devtoolsTargets(cfg)
 	if err != nil || len(targets) == 0 {
 		return "", false
 	}
@@ -1159,8 +1258,8 @@ func fallbackDevToolsURL() (string, bool) {
 	return best.URL, true
 }
 
-func fallbackDevToolsTitle() (string, bool) {
-	targets, err := devtoolsTargets()
+func fallbackDevToolsTitle(cfg Config) (string, bool) {
+	targets, err := devtoolsTargets(cfg)
 	if err != nil || len(targets) == 0 {
 		return "", false
 	}
@@ -1188,7 +1287,7 @@ func fallbackDevToolsTitle() (string, bool) {
 	return best.Title, true
 }
 
-func devtoolsTargets() ([]devtoolsTarget, error) {
+func devtoolsTargets(cfg Config) ([]devtoolsTarget, error) {
 	client := &http.Client{Timeout: 2 * time.Second}
 	hosts := []string{"127.0.0.1", "localhost"}
 	if isWSL() {
@@ -1204,9 +1303,15 @@ func devtoolsTargets() ([]devtoolsTarget, error) {
 			}
 		}
 	}
+	port := 9222
+	if cfg.Desktop {
+		if profilePort, ok := profileDevToolsPort(cfg); ok {
+			port = profilePort
+		}
+	}
 	var lastErr error
 	for _, host := range hosts {
-		resp, err := client.Get(fmt.Sprintf("http://%s:9222/json/list", host))
+		resp, err := client.Get(fmt.Sprintf("http://%s:%d/json/list", host, port))
 		if err != nil {
 			lastErr = err
 			continue
@@ -1232,6 +1337,35 @@ func devtoolsTargets() ([]devtoolsTarget, error) {
 		lastErr = errors.New("devtools list: no hosts reachable")
 	}
 	return nil, lastErr
+}
+
+func profileDevToolsPort(cfg Config) (int, bool) {
+	profileDir := effectiveDesktopProfile(cfg)
+	if strings.TrimSpace(profileDir) == "" {
+		return 0, false
+	}
+	userDataRoot, err := desktop.ResolveWindowsUserDataRoot(nil)
+	if err != nil || strings.TrimSpace(userDataRoot) == "" {
+		return 0, false
+	}
+	portPathWin := userDataRoot + `\` + profileDir + `\DevToolsActivePort`
+	portPath, err := desktop.WindowsToHostPath(portPathWin)
+	if err != nil {
+		return 0, false
+	}
+	raw, err := os.ReadFile(portPath)
+	if err != nil {
+		return 0, false
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) == 0 {
+		return 0, false
+	}
+	port, err := strconv.Atoi(strings.TrimSpace(lines[0]))
+	if err != nil || port <= 0 {
+		return 0, false
+	}
+	return port, true
 }
 
 func isWSL() bool {
@@ -1340,6 +1474,18 @@ func clearRefs(session *Session) {
 	session.mu.Unlock()
 }
 
+func clearSessionBrowser(session *Session) {
+	if session == nil {
+		return
+	}
+	session.mu.Lock()
+	session.Browser = nil
+	session.Page = nil
+	session.pageEventReady = false
+	session.pageEventID = pageIdentity{}
+	session.mu.Unlock()
+}
+
 func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, error) {
 	if session == nil {
 		return nil, errors.New("missing session")
@@ -1374,6 +1520,7 @@ func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, e
 				}
 			}
 		}
+		_ = ensurePageNetworkEvents(session, page)
 		return page, nil
 	}
 	session.mu.Unlock()
@@ -1383,15 +1530,24 @@ func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, e
 		return nil, err
 	}
 	if cfg.Desktop {
-		if info := bestTargetInfoFromBrowser(browser); info != nil && info.TargetID != "" {
-			page, err := browser.PageFromTarget(info.TargetID)
-			if err == nil {
-				session.mu.Lock()
-				session.Page = page
-				session.mu.Unlock()
-				return page, nil
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			if info := bestTargetInfoFromBrowser(browser); info != nil && info.TargetID != "" {
+				page, err := browser.PageFromTarget(info.TargetID)
+				if err == nil {
+					session.mu.Lock()
+					session.Page = page
+					session.mu.Unlock()
+					_ = ensurePageNetworkEvents(session, page)
+					return page, nil
+				}
 			}
+			if time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
 		}
+		return nil, errors.New("desktop: no active page target available yet")
 	}
 	page, err := browser.Page(proto.TargetCreateTarget{URL: "about:blank"})
 	if err != nil {
@@ -1401,6 +1557,7 @@ func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, e
 	session.mu.Lock()
 	session.Page = page
 	session.mu.Unlock()
+	_ = ensurePageNetworkEvents(session, page)
 	return page, nil
 }
 

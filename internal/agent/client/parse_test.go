@@ -83,6 +83,19 @@ func TestParseCloseEmpty(t *testing.T) {
 	}
 }
 
+func TestParseCleanup(t *testing.T) {
+	cmd, err := ParseCommand([]string{"cleanup"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "cleanup" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	if cmd.Params != nil {
+		t.Fatalf("unexpected params: %#v", cmd.Params)
+	}
+}
+
 func TestParseEvaluateAlias(t *testing.T) {
 	cmd, err := ParseCommand([]string{"run_js", "() => 1"})
 	if err != nil {
@@ -93,6 +106,122 @@ func TestParseEvaluateAlias(t *testing.T) {
 	}
 	if cmd.Params["script"] != "() => 1" {
 		t.Fatalf("unexpected script: %#v", cmd.Params)
+	}
+}
+
+func TestParseDuck(t *testing.T) {
+	cmd, err := ParseCommand([]string{"duck", "-m", "5", "privacy", "search"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "duck" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	if got := cmd.Params["query"]; got != "privacy search" {
+		t.Fatalf("unexpected query: %#v", got)
+	}
+	if got := cmd.Params["num"]; got != 5 {
+		t.Fatalf("unexpected num: %#v", got)
+	}
+}
+
+func TestParseDuckRequiresQuery(t *testing.T) {
+	_, err := ParseCommand([]string{"duck", "--num", "3"})
+	if err == nil || !strings.Contains(err.Error(), "duck requires query") {
+		t.Fatalf("expected duck requires query error, got %v", err)
+	}
+}
+
+func TestParseYTTrans(t *testing.T) {
+	cmd, err := ParseCommand([]string{"yttrans", "-l", "de", "-o", "/tmp/yt", "https://youtu.be/abcdefghijk"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "yttrans" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	if got := cmd.Params["url"]; got != "https://youtu.be/abcdefghijk" {
+		t.Fatalf("unexpected url: %#v", got)
+	}
+	if got := cmd.Params["language"]; got != "de" {
+		t.Fatalf("unexpected language: %#v", got)
+	}
+	if got := cmd.Params["output_folder"]; got != "/tmp/yt" {
+		t.Fatalf("unexpected output_folder: %#v", got)
+	}
+}
+
+func TestParseYTTransRequiresURL(t *testing.T) {
+	_, err := ParseCommand([]string{"yttrans", "-l", "en"})
+	if err == nil || !strings.Contains(err.Error(), "yttrans requires url") {
+		t.Fatalf("expected yttrans requires url error, got %v", err)
+	}
+}
+
+func TestParseNetworkList(t *testing.T) {
+	cmd, err := ParseCommand([]string{
+		"network-list",
+		"--mime", "audio",
+		"--status", "200",
+		"--type", "media",
+		"--limit", "5",
+		"--tail=false",
+		"--offset", "2",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "network-list" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	if got := cmd.Params["limit"]; got != 5 {
+		t.Fatalf("unexpected limit: %#v", got)
+	}
+	if got := cmd.Params["offset"]; got != 2 {
+		t.Fatalf("unexpected offset: %#v", got)
+	}
+	if got := cmd.Params["tail"]; got != false {
+		t.Fatalf("unexpected tail: %#v", got)
+	}
+	statuses, ok := cmd.Params["status"].([]int)
+	if !ok || len(statuses) != 1 || statuses[0] != 200 {
+		t.Fatalf("unexpected statuses: %#v", cmd.Params["status"])
+	}
+}
+
+func TestParseNetworkSave(t *testing.T) {
+	cmd, err := ParseCommand([]string{"network-save", "--return", "binary", "req-1"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "network-save" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	if got := cmd.Params["request_id"]; got != "req-1" {
+		t.Fatalf("unexpected request_id: %#v", got)
+	}
+	if got := cmd.Params["return"]; got != "binary" {
+		t.Fatalf("unexpected return mode: %#v", got)
+	}
+}
+
+func TestParseNetworkSaveRequiresID(t *testing.T) {
+	_, err := ParseCommand([]string{"network-save"})
+	if err == nil || !strings.Contains(err.Error(), "network-save requires request id") {
+		t.Fatalf("expected request id error, got %v", err)
+	}
+}
+
+func TestParseNetworkSetLogging(t *testing.T) {
+	cmd, err := ParseCommand([]string{"network-set-logging", "off"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "network-set-logging" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	if got := cmd.Params["enabled"]; got != false {
+		t.Fatalf("unexpected enabled value: %#v", got)
 	}
 }
 
