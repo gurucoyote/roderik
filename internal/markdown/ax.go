@@ -109,6 +109,8 @@ func ConvertAXTree(tree *proto.AccessibilityQueryAXTreeResult, page *rod.Page) s
 				sb.WriteString(name)
 			} else if parentRole == "listitem" {
 				sb.WriteString(name + "\n")
+			} else if role == "StaticText" && parentRole != "StaticText" && strings.TrimSpace(name) != "" {
+				sb.WriteString(name + "\n\n")
 			}
 			continue
 
