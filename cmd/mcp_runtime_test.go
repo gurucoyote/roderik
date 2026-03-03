@@ -2,12 +2,33 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"roderik/internal/agent/client"
 	"roderik/internal/agent/protocol"
 )
+
+func testPingResponse(t *testing.T, id string, actions ...string) protocol.Response {
+	t.Helper()
+	ok := true
+	data, err := json.Marshal(map[string]any{
+		"capabilities": map[string]any{
+			"actions": actions,
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal ping response: %v", err)
+	}
+	return protocol.Response{
+		Version: protocol.Version,
+		ID:      id,
+		Success: &ok,
+		Data:    data,
+	}
+}
 
 func TestMCPDaemonRuntimeEnsureBackendMarksOpened(t *testing.T) {
 	rt := newMCPDaemonRuntime()
@@ -15,12 +36,7 @@ func TestMCPDaemonRuntimeEnsureBackendMarksOpened(t *testing.T) {
 		return false
 	}
 	rt.send = func(ctx context.Context, cfg client.Config, req protocol.Request) (protocol.Response, error) {
-		ok := true
-		return protocol.Response{
-			Version: protocol.Version,
-			ID:      req.ID,
-			Success: &ok,
-		}, nil
+		return testPingResponse(t, req.ID, "ping"), nil
 	}
 
 	if err := rt.ensureBackendSession(context.Background(), mcpBackendHeadless); err != nil {
@@ -41,12 +57,7 @@ func TestMCPDaemonRuntimeEnsureBackendDoesNotMarkPreexisting(t *testing.T) {
 		return true
 	}
 	rt.send = func(ctx context.Context, cfg client.Config, req protocol.Request) (protocol.Response, error) {
-		ok := true
-		return protocol.Response{
-			Version: protocol.Version,
-			ID:      req.ID,
-			Success: &ok,
-		}, nil
+		return testPingResponse(t, req.ID, "ping"), nil
 	}
 
 	if err := rt.ensureBackendSession(context.Background(), mcpBackendDesktop); err != nil {
@@ -107,5 +118,26 @@ func TestMCPDaemonRuntimeShutdownAggregatesErrors(t *testing.T) {
 	err := rt.shutdownOpenedSessions(context.Background())
 	if err == nil {
 		t.Fatalf("expected shutdown error")
+	}
+}
+
+func TestMCPDaemonRuntimeEnsureBackendFailsOnMissingCapabilities(t *testing.T) {
+	rt := newMCPDaemonRuntime()
+	rt.reachable = func(session string) bool { return false }
+	rt.send = func(ctx context.Context, cfg client.Config, req protocol.Request) (protocol.Response, error) {
+		ok := true
+		return protocol.Response{
+			Version: protocol.Version,
+			ID:      req.ID,
+			Success: &ok,
+		}, nil
+	}
+
+	err := rt.ensureBackendSession(context.Background(), mcpBackendHeadless)
+	if err == nil {
+		t.Fatalf("expected handshake failure")
+	}
+	if got := err.Error(); !strings.Contains(got, "handshake failed") || !strings.Contains(got, "stale daemon binary") {
+		t.Fatalf("unexpected error %q", got)
 	}
 }

@@ -396,6 +396,9 @@ func dispatch(ctx context.Context, line []byte, session *Session, cfg Config, se
 			"message":          "pong",
 			"protocol_version": protocol.Version,
 			"build_version":    buildinfo.Version(),
+			"capabilities": map[string]any{
+				"actions": daemonSupportedActions(),
+			},
 		})
 	case "close":
 		return handleClose(req, session, server)
@@ -443,6 +446,34 @@ func dispatch(ctx context.Context, line []byte, session *Session, cfg Config, se
 		return handleNetworkSetLogging(req, session)
 	default:
 		return errorResponse(req.ID, fmt.Errorf("unknown action %q", req.Action))
+	}
+}
+
+func daemonSupportedActions() []string {
+	return []string{
+		"ping",
+		"close",
+		"snapshot",
+		"pages",
+		"use",
+		"sync",
+		"close-tab",
+		"close-empty",
+		"cleanup",
+		"bring-to-front",
+		"open",
+		"get",
+		"content",
+		"capture-markdown",
+		"evaluate",
+		"click",
+		"fill",
+		"type",
+		"press",
+		"wait",
+		"network-list",
+		"network-save",
+		"network-set-logging",
 	}
 }
 

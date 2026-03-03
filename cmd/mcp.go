@@ -982,6 +982,9 @@ func runMCPDaemonAction(
 	if err := runtime.ensureBackendSession(ctx, backend); err != nil {
 		return nil, fmt.Errorf("%s: ensure backend %s: %w", action, backend, err)
 	}
+	if !runtime.actionSupported(backend, action) {
+		return nil, fmt.Errorf("%s: daemon backend %s does not advertise action support (stale daemon; restart required)", action, backend)
+	}
 	cfg, err := runtime.backendConfig(backend)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", action, err)

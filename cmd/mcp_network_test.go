@@ -18,7 +18,7 @@ func TestRunMCPNetworkListToolUsesDesktopBackendOverride(t *testing.T) {
 		calls++
 		ok := true
 		if req.Action == "ping" {
-			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok}, nil
+			return testPingResponse(t, req.ID, "network-list"), nil
 		}
 		if req.Action != "network-list" {
 			t.Fatalf("unexpected action %q", req.Action)

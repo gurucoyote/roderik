@@ -16,7 +16,7 @@ func TestRunMCPLoadURLToolDispatchesOpen(t *testing.T) {
 		ok := true
 		switch req.Action {
 		case "ping":
-			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok}, nil
+			return testPingResponse(t, req.ID, "open"), nil
 		case "open":
 			var params map[string]any
 			_ = json.Unmarshal(req.Params, &params)
@@ -49,7 +49,7 @@ func TestRunMCPGetHTMLToolWithURLDispatchesOpenThenContent(t *testing.T) {
 		actions = append(actions, req.Action)
 		switch req.Action {
 		case "ping":
-			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok}, nil
+			return testPingResponse(t, req.ID, "open", "content"), nil
 		case "open":
 			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok}, nil
 		case "content":
@@ -80,7 +80,7 @@ func TestRunMCPRunJSToolDispatchesEvaluate(t *testing.T) {
 		ok := true
 		switch req.Action {
 		case "ping":
-			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok}, nil
+			return testPingResponse(t, req.ID, "evaluate"), nil
 		case "evaluate":
 			var params map[string]any
 			_ = json.Unmarshal(req.Params, &params)

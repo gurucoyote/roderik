@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -29,8 +30,9 @@ const (
 )
 
 type mcpManagedSession struct {
-	config client.Config
-	opened bool
+	config       client.Config
+	opened       bool
+	capabilities map[string]struct{}
 }
 
 type mcpDaemonRuntime struct {
@@ -89,14 +91,19 @@ func (r *mcpDaemonRuntime) ensureBackendSession(ctx context.Context, backend mcp
 		}
 		return fmt.Errorf("daemon ping failed for %s", entry.config.Session)
 	}
-
-	if !wasReachable {
-		r.mu.Lock()
-		entry = r.sessions[backend]
-		entry.opened = true
-		r.sessions[backend] = entry
-		r.mu.Unlock()
+	capabilities, err := parseDaemonCapabilities(resp.Data)
+	if err != nil {
+		return fmt.Errorf("daemon ping handshake failed for %s: %w", entry.config.Session, err)
 	}
+
+	r.mu.Lock()
+	entry = r.sessions[backend]
+	entry.capabilities = capabilities
+	if !wasReachable {
+		entry.opened = true
+	}
+	r.sessions[backend] = entry
+	r.mu.Unlock()
 
 	return nil
 }
@@ -112,6 +119,17 @@ func (r *mcpDaemonRuntime) backendConfig(backend mcpBackend) (client.Config, err
 		return client.Config{}, fmt.Errorf("unsupported backend %q", backend)
 	}
 	return entry.config, nil
+}
+
+func (r *mcpDaemonRuntime) actionSupported(backend mcpBackend, action string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	entry, ok := r.sessions[backend]
+	if !ok || len(entry.capabilities) == 0 {
+		return false
+	}
+	_, exists := entry.capabilities[action]
+	return exists
 }
 
 func (r *mcpDaemonRuntime) shutdownOpenedSessions(ctx context.Context) error {
@@ -216,4 +234,32 @@ func errorsJoin(errs ...error) error {
 		out = fmt.Errorf("%w; %v", out, filtered[idx])
 	}
 	return out
+}
+
+func parseDaemonCapabilities(raw json.RawMessage) (map[string]struct{}, error) {
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("empty ping payload (stale daemon binary)")
+	}
+	var payload struct {
+		Capabilities struct {
+			Actions []string `json:"actions"`
+		} `json:"capabilities"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return nil, fmt.Errorf("decode ping payload: %w", err)
+	}
+	if len(payload.Capabilities.Actions) == 0 {
+		return nil, fmt.Errorf("missing capabilities.actions (stale daemon binary)")
+	}
+	supported := make(map[string]struct{}, len(payload.Capabilities.Actions))
+	for _, action := range payload.Capabilities.Actions {
+		trimmed := strings.TrimSpace(action)
+		if trimmed != "" {
+			supported[trimmed] = struct{}{}
+		}
+	}
+	if len(supported) == 0 {
+		return nil, fmt.Errorf("capabilities.actions is empty (stale daemon binary)")
+	}
+	return supported, nil
 }

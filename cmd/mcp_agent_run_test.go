@@ -45,7 +45,7 @@ func TestRunMCPAgentRunToolDispatchesDaemonCommand(t *testing.T) {
 		ok := true
 		switch req.Action {
 		case "ping":
-			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok}, nil
+			return testPingResponse(t, req.ID, "open"), nil
 		case "open":
 			if !cfg.Desktop {
 				t.Fatalf("expected desktop cfg for backend override")
@@ -85,7 +85,7 @@ func TestRunMCPAgentRunToolDispatchesCaptureMarkdown(t *testing.T) {
 		ok := true
 		switch req.Action {
 		case "ping":
-			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok}, nil
+			return testPingResponse(t, req.ID, "capture-markdown"), nil
 		case "capture-markdown":
 			data, _ := json.Marshal(map[string]any{"markdown": "# Title"})
 			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}, nil
