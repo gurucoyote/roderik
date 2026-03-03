@@ -109,3 +109,5 @@
 2026-03-03: Created roderik-0mv to enforce allowlist-only default MCP tools and added dependency roderik-p21 -> roderik-0mv.
 2026-03-03: Reframed thin-wrapper migration to MCP command-bus contract: p21 now targets agent_help+agent_run; created roderik-3ce (help) and roderik-37p (run), retargeted 20k/eq7/xm1 to agent actions, and updated 0mv to default tools-list constraint.
 2026-03-03: Implemented roderik-3ce: added MCP agent_help tool backed by canonical command capability registry, with tests for list/single/unknown behavior.
+2026-03-03: Implemented roderik-37p: added MCP agent_run tool with registry-only dispatch, backend-aware routing, and validation tests.
+2026-03-03: Implemented roderik-0mv: MCP now defaults to command-bus surface only (agent_help/agent_run/shutdown); legacy tool surface gated by RODERIK_MCP_ENABLE_LEGACY_TOOLS.

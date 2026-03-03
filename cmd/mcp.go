@@ -92,6 +92,16 @@ func navigationToolsEnabled() bool {
 	return loadURLToolEnabled()
 }
 
+func mcpLegacyToolsEnabled() bool {
+	val := strings.TrimSpace(strings.ToLower(os.Getenv("RODERIK_MCP_ENABLE_LEGACY_TOOLS")))
+	switch val {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
 func runMCP(cmd *cobra.Command, args []string) {
 	log.SetOutput(os.Stderr)
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
@@ -115,6 +125,17 @@ func runMCP(cmd *cobra.Command, args []string) {
 		server.WithToolCapabilities(true),
 	)
 	daemonRuntime := newMCPDaemonRuntime()
+	var shutdownOnce sync.Once
+
+	if !mcpLegacyToolsEnabled() {
+		log.Printf("[MCP] legacy tool surface disabled; exposing command-bus tools only")
+		registerMCPCommandBusTools(s, daemonRuntime)
+		registerMCPShutdownTool(s, daemonRuntime, &shutdownOnce)
+		if err := server.ServeStdio(s); err != nil {
+			log.Printf("MCP server error: %v", err)
+		}
+		return
+	}
 
 	if loadURLToolEnabled() {
 		s.AddTool(
@@ -152,6 +173,20 @@ func runMCP(cmd *cobra.Command, args []string) {
 				return nil, err
 			}
 			return mcp.NewToolResultText(text), nil
+		},
+	)
+
+	s.AddTool(
+		mcp.NewTool(
+			"agent_run",
+			mcp.WithDescription("Execute one registry-defined agent command via the MCP agent workflow."),
+			mcp.WithString("command", mcp.Required(), mcp.Description("command name as listed by agent_help")),
+			mcp.WithObject("args", mcp.Description("optional command argument object")),
+			mcp.WithString("backend", mcp.Description("optional backend override for browser-coupled commands"), mcp.Enum("headless", "desktop")),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			log.Printf("[MCP] TOOL agent_run CALLED args=%#v", req.Params.Arguments)
+			return runMCPAgentRunTool(ctx, daemonRuntime, req.Params.Arguments)
 		},
 	)
 
@@ -392,24 +427,7 @@ func runMCP(cmd *cobra.Command, args []string) {
 		},
 	)
 
-	var shutdownOnce sync.Once
-
-	s.AddTool(
-		mcp.NewTool("shutdown", mcp.WithDescription("Shut down the MCP server")),
-		func(ctx context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			shutdownOnce.Do(func() {
-				go func() {
-					if err := daemonRuntime.shutdownOpenedSessions(ctx); err != nil {
-						log.Printf("[MCP] managed daemon shutdown warning: %v", err)
-					}
-					time.Sleep(200 * time.Millisecond) // allow stdio response to flush
-					log.Printf("[MCP] shutdown requested – exiting")
-					os.Exit(0)
-				}()
-			})
-			return mcp.NewToolResultText("shutting down"), nil
-		},
-	)
+	registerMCPShutdownTool(s, daemonRuntime, &shutdownOnce)
 
 	// === DuckDuckGo keyword search ===
 	s.AddTool(
@@ -677,6 +695,57 @@ Wrap your code in an IIFE that returns a JSON‐serializable value. Example:
 	if err := server.ServeStdio(s); err != nil {
 		log.Printf("MCP server error: %v", err)
 	}
+}
+
+func registerMCPCommandBusTools(s *server.MCPServer, daemonRuntime *mcpDaemonRuntime) {
+	s.AddTool(
+		mcp.NewTool(
+			"agent_help",
+			mcp.WithDescription("Return available MCP agent commands and their argument/dispatch capabilities."),
+			mcp.WithString("command", mcp.Description("optional command name to inspect in detail")),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			log.Printf("[MCP] TOOL agent_help CALLED args=%#v", req.Params.Arguments)
+			text, err := runMCPAgentHelpTool(req.Params.Arguments)
+			if err != nil {
+				return nil, err
+			}
+			return mcp.NewToolResultText(text), nil
+		},
+	)
+
+	s.AddTool(
+		mcp.NewTool(
+			"agent_run",
+			mcp.WithDescription("Execute one registry-defined agent command via the MCP agent workflow."),
+			mcp.WithString("command", mcp.Required(), mcp.Description("command name as listed by agent_help")),
+			mcp.WithObject("args", mcp.Description("optional command argument object")),
+			mcp.WithString("backend", mcp.Description("optional backend override for browser-coupled commands"), mcp.Enum("headless", "desktop")),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			log.Printf("[MCP] TOOL agent_run CALLED args=%#v", req.Params.Arguments)
+			return runMCPAgentRunTool(ctx, daemonRuntime, req.Params.Arguments)
+		},
+	)
+}
+
+func registerMCPShutdownTool(s *server.MCPServer, daemonRuntime *mcpDaemonRuntime, shutdownOnce *sync.Once) {
+	s.AddTool(
+		mcp.NewTool("shutdown", mcp.WithDescription("Shut down the MCP server")),
+		func(ctx context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			shutdownOnce.Do(func() {
+				go func() {
+					if err := daemonRuntime.shutdownOpenedSessions(ctx); err != nil {
+						log.Printf("[MCP] managed daemon shutdown warning: %v", err)
+					}
+					time.Sleep(200 * time.Millisecond) // allow stdio response to flush
+					log.Printf("[MCP] shutdown requested – exiting")
+					os.Exit(0)
+				}()
+			})
+			return mcp.NewToolResultText("shutting down"), nil
+		},
+	)
 }
 
 func resultToMCP(res aitools.Result) (*mcp.CallToolResult, error) {
