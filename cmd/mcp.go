@@ -141,6 +141,22 @@ func runMCP(cmd *cobra.Command, args []string) {
 
 	s.AddTool(
 		mcp.NewTool(
+			"agent_help",
+			mcp.WithDescription("Return available MCP agent commands and their argument/dispatch capabilities."),
+			mcp.WithString("command", mcp.Description("optional command name to inspect in detail")),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			log.Printf("[MCP] TOOL agent_help CALLED args=%#v", req.Params.Arguments)
+			text, err := runMCPAgentHelpTool(req.Params.Arguments)
+			if err != nil {
+				return nil, err
+			}
+			return mcp.NewToolResultText(text), nil
+		},
+	)
+
+	s.AddTool(
+		mcp.NewTool(
 			"get_html",
 			mcp.WithDescription(
 				"Get the raw HTML of the current element (or an optional URL). "+

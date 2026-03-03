@@ -105,3 +105,7 @@
 2026-03-03: Added schema-level backend override parameter to MCP network tools so desktop/headless routing is explicit to clients.
 2026-03-03: Committed c0cdfc8 (p21/rp9/eyl/8ol/f42/9c0): MCP daemon runtime manager + scoped shutdown, client-only guardrails, network tool migration to daemon path with backend overrides, and daemon-routed load_url/get_html/run_js; closed roderik-eyl, roderik-rp9, roderik-8ol, roderik-f42, roderik-9c0.
 2026-03-03: Created detailed p21 child tickets for remaining high-value MCP migrations: roderik-20k (to_markdown), roderik-eq7 (capture_screenshot), roderik-xm1 (capture_pdf); wired all as blockers for roderik-p21.
+2026-03-03: Tightened thin-wrapper ticket specs (roderik-p21/20k/eq7/xm1): MCP is shell-equivalent adapter over agent workflow, allowlist-only default tool surface, and no local aitools execution for migrated tools.
+2026-03-03: Created roderik-0mv to enforce allowlist-only default MCP tools and added dependency roderik-p21 -> roderik-0mv.
+2026-03-03: Reframed thin-wrapper migration to MCP command-bus contract: p21 now targets agent_help+agent_run; created roderik-3ce (help) and roderik-37p (run), retargeted 20k/eq7/xm1 to agent actions, and updated 0mv to default tools-list constraint.
+2026-03-03: Implemented roderik-3ce: added MCP agent_help tool backed by canonical command capability registry, with tests for list/single/unknown behavior.
