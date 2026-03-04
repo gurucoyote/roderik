@@ -407,6 +407,7 @@ func ensurePageNetworkEvents(session *Session, page *rod.Page) error {
 	session.mu.Unlock()
 
 	page.EnableDomain(proto.NetworkEnable{})
+	page.EnableDomain(proto.DOMEnable{})
 
 	go page.EachEvent(func(e *proto.NetworkRequestWillBeSent) {
 		if !isSessionNetworkLoggingEnabled(session) {
@@ -432,8 +433,30 @@ func ensurePageNetworkEvents(session *Session, page *rod.Page) error {
 		}
 		getSessionNetworkLog(session).RecordFailure(e)
 	})()
+	go page.EachEvent(func(e *proto.DOMDocumentUpdated) {
+		handleDOMMutationInvalidation(session)
+	})()
+	go page.EachEvent(func(e *proto.DOMChildNodeInserted) {
+		handleDOMMutationInvalidation(session)
+	})()
+	go page.EachEvent(func(e *proto.DOMChildNodeRemoved) {
+		handleDOMMutationInvalidation(session)
+	})()
+	go page.EachEvent(func(e *proto.DOMCharacterDataModified) {
+		handleDOMMutationInvalidation(session)
+	})()
+	go page.EachEvent(func(e *proto.DOMAttributeModified) {
+		handleDOMMutationInvalidation(session)
+	})()
+	go page.EachEvent(func(e *proto.DOMAttributeRemoved) {
+		handleDOMMutationInvalidation(session)
+	})()
 
 	return nil
+}
+
+func handleDOMMutationInvalidation(session *Session) {
+	clearRefs(session)
 }
 
 func getSessionNetworkLog(session *Session) *networkEventLog {
