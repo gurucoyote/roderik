@@ -54,7 +54,20 @@ type HTMLArgs struct{}
 var mcpCmd = &cobra.Command{
 	Use:   "mcp",
 	Short: "Run Roderik in MCP‐server mode over stdio",
-	Run:   runMCP,
+	Long: `Run the Roderik MCP server as a thin wrapper over the agent client/daemon workflow.
+
+Default surface is command-bus based:
+  - agent_help: discover command capabilities and args
+  - agent_run: execute one command with optional args/backend
+
+Browser commands can target backend "headless" or "desktop".
+Client-only commands (duck, yttrans) do not require a browser session.`,
+	Example: `  # Start MCP server over stdio
+  roderik mcp
+
+  # Legacy MCP tool surface can be re-enabled explicitly (for compatibility)
+  RODERIK_MCP_ENABLE_LEGACY_TOOLS=1 roderik mcp`,
+	Run: runMCP,
 }
 
 func init() {

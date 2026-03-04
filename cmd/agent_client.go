@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"time"
 
@@ -33,9 +34,45 @@ var downloadTranscriptForAgentClient = DownloadAndProcessTranscript
 
 var agentClientCmd = &cobra.Command{
 	Use:   "agent-client <command> [args...]",
-	Short: "Send a single agent command to the daemon",
-	Args:  cobra.MinimumNArgs(1),
+	Short: "Send one agent action to a daemon session",
+	Long: `Run one action against an agent-daemon session.
+
+This is the primary automation interface for Roderik.
+
+Browser-coupled actions:
+  open, snapshot, click, fill, type, press, wait, get, content, evaluate,
+  pages, use, sync, close-tab, close-empty, cleanup, bring-to-front, close
+
+Capture/network actions:
+  network-list, network-save, network-set-logging
+
+Client-only actions (no browser/daemon required):
+  duck, yttrans`,
+	Example: `  # Open + snapshot + interact
+  roderik agent-client open https://example.com
+  roderik agent-client snapshot -i
+  roderik agent-client click @e1
+
+  # Wait for ref lifecycle events
+  roderik agent-client wait --refs-invalid
+  roderik agent-client wait --refs-valid
+
+  # Extract content / run JS
+  roderik agent-client content
+  roderik agent-client evaluate "(() => document.title)()"
+
+  # Network tooling
+  roderik agent-client network-set-logging --enabled true
+  roderik agent-client network-list --type Media --mime audio
+
+  # Client-only helpers
+  roderik agent-client duck "golang mcp"
+  roderik agent-client yttrans https://youtu.be/abcdefghijk`,
+	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if handled, err := maybeHandleAgentClientHelp(cmd, args); handled || err != nil {
+			return err
+		}
 		parsed, err := client.ParseCommand(args)
 		if err != nil {
 			return err
@@ -125,6 +162,78 @@ var agentClientCmd = &cobra.Command{
 		_, _ = fmt.Fprintln(out, "ok")
 		return nil
 	},
+}
+
+type agentClientActionHelp struct {
+	Action   string
+	Summary  string
+	Examples []string
+}
+
+func agentClientActionHelpRegistry() []agentClientActionHelp {
+	entries := []agentClientActionHelp{
+		{Action: "open", Summary: "Navigate to URL", Examples: []string{"roderik agent-client open https://example.com"}},
+		{Action: "snapshot", Summary: "Capture ref-aware accessibility snapshot", Examples: []string{"roderik agent-client snapshot -i"}},
+		{Action: "click", Summary: "Click selector or @ref", Examples: []string{"roderik agent-client click @e1"}},
+		{Action: "fill", Summary: "Fill selector or @ref with text", Examples: []string{"roderik agent-client fill @e2 \"hello\""}},
+		{Action: "type", Summary: "Type into selector or @ref", Examples: []string{"roderik agent-client type @e2 \"hello\""}},
+		{Action: "press", Summary: "Press key (Enter, Tab, etc.)", Examples: []string{"roderik agent-client press Enter"}},
+		{Action: "wait", Summary: "Wait for selector/url/text/load/js/refs condition", Examples: []string{"roderik agent-client wait --refs-valid", "roderik agent-client wait --url \"/dashboard\""}},
+		{Action: "get", Summary: "Get page state (url/title)", Examples: []string{"roderik agent-client get title"}},
+		{Action: "content", Summary: "Get text/HTML content (alias: get_html)", Examples: []string{"roderik agent-client content"}},
+		{Action: "evaluate", Summary: "Run JavaScript (alias: run_js)", Examples: []string{"roderik agent-client evaluate \"(() => document.title)()\""}},
+		{Action: "pages", Summary: "List open pages/tabs", Examples: []string{"roderik agent-client pages"}},
+		{Action: "use", Summary: "Switch active page/tab", Examples: []string{"roderik agent-client use 1"}},
+		{Action: "sync", Summary: "Sync active page with desktop browser state", Examples: []string{"roderik agent-client --desktop sync"}},
+		{Action: "close-tab", Summary: "Close active tab", Examples: []string{"roderik agent-client close-tab"}},
+		{Action: "close-empty", Summary: "Close empty/about:blank tabs", Examples: []string{"roderik agent-client close-empty"}},
+		{Action: "cleanup", Summary: "Best-effort session cleanup", Examples: []string{"roderik agent-client cleanup"}},
+		{Action: "bring-to-front", Summary: "Bring active tab to front", Examples: []string{"roderik agent-client bring-to-front"}},
+		{Action: "network-list", Summary: "List captured network entries", Examples: []string{"roderik agent-client network-list --type Media --mime audio"}},
+		{Action: "network-save", Summary: "Save captured network response by request ID", Examples: []string{"roderik agent-client network-save --request-id req-123"}},
+		{Action: "network-set-logging", Summary: "Enable/disable/query network logging", Examples: []string{"roderik agent-client network-set-logging --enabled true"}},
+		{Action: "duck", Summary: "DuckDuckGo search (client-only)", Examples: []string{"roderik agent-client duck \"golang mcp\""}},
+		{Action: "yttrans", Summary: "YouTube transcript download (client-only)", Examples: []string{"roderik agent-client yttrans https://youtu.be/abcdefghijk"}},
+		{Action: "ping", Summary: "Check daemon/session health", Examples: []string{"roderik agent-client ping"}},
+		{Action: "close", Summary: "Close daemon session/browser", Examples: []string{"roderik agent-client close"}},
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].Action < entries[j].Action
+	})
+	return entries
+}
+
+func maybeHandleAgentClientHelp(cmd *cobra.Command, args []string) (bool, error) {
+	if len(args) == 0 {
+		return false, nil
+	}
+	if strings.TrimSpace(strings.ToLower(args[0])) != "help" {
+		return false, nil
+	}
+	out := cmd.OutOrStdout()
+	registry := agentClientActionHelpRegistry()
+	if len(args) == 1 {
+		_, _ = fmt.Fprintln(out, "agent-client actions (run: roderik agent-client help <action>):")
+		for _, entry := range registry {
+			_, _ = fmt.Fprintf(out, "- %s: %s\n", entry.Action, entry.Summary)
+		}
+		return true, nil
+	}
+	name := strings.TrimSpace(strings.ToLower(args[1]))
+	for _, entry := range registry {
+		if entry.Action != name {
+			continue
+		}
+		_, _ = fmt.Fprintf(out, "action: %s\nsummary: %s\n", entry.Action, entry.Summary)
+		if len(entry.Examples) > 0 {
+			_, _ = fmt.Fprintln(out, "examples:")
+			for _, sample := range entry.Examples {
+				_, _ = fmt.Fprintf(out, "  %s\n", sample)
+			}
+		}
+		return true, nil
+	}
+	return true, fmt.Errorf("unknown agent-client action %q", name)
 }
 
 func runDelegatedAgentClient(cmd *cobra.Command, delegateBase []string, delegateArgs []string, action string) error {
@@ -366,9 +475,9 @@ func stringFromAny(v any) string {
 }
 
 func init() {
-	agentClientCmd.Flags().StringVar(&agentClientSession, "session", daemon.DefaultSession(), "Session name")
+	agentClientCmd.Flags().StringVar(&agentClientSession, "session", daemon.DefaultSession(), "Session name (used for daemon socket/process identity)")
 	agentClientCmd.Flags().StringVar(&agentClientDaemonPath, "daemon", "", "Path to daemon binary")
-	agentClientCmd.Flags().BoolVar(&agentClientJSON, "json", false, "Print raw JSON response")
+	agentClientCmd.Flags().BoolVar(&agentClientJSON, "json", false, "Print structured JSON response")
 	agentClientCmd.Flags().BoolVar(&agentClientDebug, "debug", false, "Enable debug output")
 	agentClientCmd.Flags().BoolVar(&agentClientDesktop, "desktop", false, "Autostart daemon in Windows desktop mode (WSL defaults to Windows roderik.exe delegation; set RODERIK_DESKTOP_NO_WINDOWS_DELEGATE=1 to opt out)")
 	agentClientCmd.Flags().StringVar(&agentClientProfile, "profile", "", "Windows Chrome profile directory to use")

@@ -17,6 +17,18 @@ var agentDaemonLogFile string
 var agentDaemonCmd = &cobra.Command{
 	Use:   "agent-daemon",
 	Short: "Start the agent daemon",
+	Long: `Start a long-lived daemon that hosts browser sessions for agent-client or MCP.
+
+Most users can skip manual startup because agent-client auto-starts the daemon on demand.
+Run it directly when you want explicit lifecycle control or dedicated logging.`,
+	Example: `  # Start default headless daemon session
+  roderik agent-daemon
+
+  # Start named session
+  roderik agent-daemon --session smoke
+
+  # Start desktop-attached daemon (WSL delegates to Windows roderik.exe by default)
+  roderik agent-daemon --desktop --session win --profile "Roderik"`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if agentDaemonDesktop && shouldDelegateDesktopToWindows() {
 			delegateArgs := []string{"agent-daemon", "--desktop", "--session", agentDaemonSession}

@@ -951,9 +951,27 @@ func ensurePageReady() error {
 
 var RootCmd = &cobra.Command{
 	Use:   "roderik",
-	Short: "A command-line tool for web scraping and automation",
-	Long:  `Roderik is a command-line tool that allows you to navigate, inspect, and interact with elements on a webpage. It uses the Go Rod library for web scraping and automation. You can use it to walk through the DOM, get information about elements, and perform actions like clicking or typing.`,
-	Args:  cobra.ArbitraryArgs,
+	Short: "Browser automation CLI with agent-client/daemon and MCP modes",
+	Long: `Roderik provides two primary workflows:
+
+1) Agent workflow (recommended): use "agent-client" to send commands to an "agent-daemon"
+   session for robust browser automation (headless Linux or desktop-attached Windows Chrome).
+2) MCP workflow: run "mcp" to expose the same command surface to MCP hosts.
+
+Top-level commands like duck/yttrans/screenshot/pdf remain available for direct CLI usage.`,
+	Example: `  # Recommended: agent-client workflow
+  roderik agent-client open https://example.com
+  roderik agent-client snapshot -i
+  roderik agent-client click @e1
+  roderik agent-client content
+
+  # Client-only utilities (no browser session required)
+  roderik duck golang mcp
+  roderik yttrans https://youtu.be/abcdefghijk
+
+  # MCP server (thin wrapper over agent workflow)
+  roderik mcp`,
+	Args: cobra.ArbitraryArgs,
 	PersistentPreRun: func(cmd *cobra.Command, args []string) {
 		if cmd.Name() == "agent-daemon" || cmd.Name() == "agent-client" {
 			return
