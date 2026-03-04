@@ -199,6 +199,8 @@ func parseWait(args []string) (ParsedCommand, error) {
 	text := fs.String("text", "", "text")
 	load := fs.String("load", "", "load")
 	fn := fs.String("fn", "", "fn")
+	refsValid := fs.Bool("refs-valid", false, "wait until refs are valid")
+	refsInvalid := fs.Bool("refs-invalid", false, "wait until refs are invalid")
 
 	if err := fs.Parse(args); err != nil {
 		return ParsedCommand{}, err
@@ -216,6 +218,12 @@ func parseWait(args []string) (ParsedCommand, error) {
 	}
 	if *fn != "" {
 		params["fn"] = *fn
+	}
+	if *refsValid {
+		params["refs_valid"] = true
+	}
+	if *refsInvalid {
+		params["refs_valid"] = false
 	}
 	if fs.NArg() > 0 {
 		value := fs.Arg(0)

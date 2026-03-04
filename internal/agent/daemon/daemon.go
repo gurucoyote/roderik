@@ -896,12 +896,13 @@ type pressParams struct {
 }
 
 type waitParams struct {
-	Selector string `json:"selector"`
-	MS       int    `json:"ms"`
-	URL      string `json:"url"`
-	Text     string `json:"text"`
-	Load     string `json:"load"`
-	Fn       string `json:"fn"`
+	Selector  string `json:"selector"`
+	MS        int    `json:"ms"`
+	URL       string `json:"url"`
+	Text      string `json:"text"`
+	Load      string `json:"load"`
+	Fn        string `json:"fn"`
+	RefsValid *bool  `json:"refs_valid"`
 }
 
 type contentParams struct {
@@ -1670,6 +1671,12 @@ func handleWait(ctx context.Context, req protocol.Request, session *Session, cfg
 	if err := json.Unmarshal(req.Params, &params); err != nil {
 		return errorResponse(req.ID, fmt.Errorf("wait params: %w", err))
 	}
+	if params.RefsValid != nil {
+		if err := waitForRefsValidity(session, *params.RefsValid, 10*time.Second); err != nil {
+			return errorResponse(req.ID, err)
+		}
+		return successResponseWithRefs(req.ID, session, map[string]any{"refs_valid": *params.RefsValid})
+	}
 	page, err := ensurePage(ctx, session, cfg)
 	if err != nil {
 		return errorResponse(req.ID, err)
@@ -2043,6 +2050,25 @@ func waitForFn(page *rod.Page, fn string, timeout time.Duration) error {
 		time.Sleep(100 * time.Millisecond)
 	}
 	return fmt.Errorf("wait fn: timeout")
+}
+
+func waitForRefsValidity(session *Session, want bool, timeout time.Duration) error {
+	if session == nil {
+		return errors.New("wait refs_valid: missing session")
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		session.mu.Lock()
+		current := session.RefsValid
+		session.mu.Unlock()
+		if current == want {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("wait refs_valid: timeout waiting for %t", want)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 }
 
 func resolveKey(raw string) (input.Key, error) {

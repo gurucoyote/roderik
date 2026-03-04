@@ -242,3 +242,29 @@ func TestParseUnsupportedCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestParseWaitRefsValid(t *testing.T) {
+	cmd, err := ParseCommand([]string{"wait", "--refs-valid"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "wait" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	if got := cmd.Params["refs_valid"]; got != true {
+		t.Fatalf("unexpected refs_valid: %#v", got)
+	}
+}
+
+func TestParseWaitRefsInvalid(t *testing.T) {
+	cmd, err := ParseCommand([]string{"wait", "--refs-invalid"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "wait" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	if got := cmd.Params["refs_valid"]; got != false {
+		t.Fatalf("unexpected refs_valid: %#v", got)
+	}
+}
