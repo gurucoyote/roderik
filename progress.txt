@@ -118,3 +118,4 @@
 2026-03-03: Closed roderik-275 after markdown AX StaticText container-parent fix + regression test; verified via agent workflow; commit ac52768.
 2026-03-03: Implemented roderik-eq7/roderik-xm1 by adding daemon capture-screenshot/capture-pdf actions, MCP agent_help/agent_run command-bus wiring, and coverage tests; cache-and-test.sh passes.
 2026-03-03: Created diff-oriented command-bus tickets: roderik-zu9 (snapshot command exposure in agent_help/agent_run) and roderik-cvh (snapshot_diff incremental change detection), with dependency roderik-cvh -> roderik-zu9 and both discovered from roderik-p21.
+2026-03-04: Closed roderik-zu9 by exposing snapshot in MCP command-bus (agent_help + agent_run), adding daemon-routed snapshot execution and MCP help/run tests; targeted go test + ./cache-and-test.sh pass.

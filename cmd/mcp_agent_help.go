@@ -61,6 +61,24 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 			},
 		},
 		{
+			Command:         "snapshot",
+			Summary:         "Capture ref-aware accessibility snapshot",
+			Execution:       "daemon",
+			BackendOverride: true,
+			DaemonAction:    "snapshot",
+			Params: map[string]any{
+				"interactive": map[string]any{"type": "boolean", "required": false},
+				"cursor":      map[string]any{"type": "boolean", "required": false},
+				"compact":     map[string]any{"type": "boolean", "required": false},
+				"depth":       map[string]any{"type": "number", "required": false},
+				"selector":    map[string]any{"type": "string", "required": false},
+			},
+			Examples: []string{
+				`{"command":"snapshot"}`,
+				`{"command":"snapshot","args":{"selector":"main","depth":3}}`,
+			},
+		},
+		{
 			Command:         "capture_markdown",
 			Summary:         "Capture page content as Markdown",
 			Execution:       "daemon",

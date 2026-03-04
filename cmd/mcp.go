@@ -855,6 +855,18 @@ func runMCPNetworkListTool(ctx context.Context, runtime *mcpDaemonRuntime, args 
 	return string(raw), nil
 }
 
+func runMCPSnapshotTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (string, error) {
+	payload, err := runMCPDaemonAction(ctx, runtime, "snapshot", args, mcpBackendHeadless)
+	if err != nil {
+		return "", err
+	}
+	raw, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return "", fmt.Errorf("snapshot: marshal response: %w", err)
+	}
+	return string(raw), nil
+}
+
 func runMCPLoadURLTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (string, error) {
 	payload, err := runMCPDaemonAction(ctx, runtime, "open", args, mcpBackendHeadless)
 	if err != nil {

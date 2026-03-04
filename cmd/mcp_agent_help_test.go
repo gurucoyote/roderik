@@ -28,6 +28,7 @@ func TestRunMCPAgentHelpToolListsCommands(t *testing.T) {
 		t.Fatalf("expected commands in payload")
 	}
 	foundDuck := false
+	foundSnapshot := false
 	foundCaptureMarkdown := false
 	foundCaptureScreenshot := false
 	foundCapturePDF := false
@@ -38,6 +39,9 @@ func TestRunMCPAgentHelpToolListsCommands(t *testing.T) {
 		}
 		if command.Command == "capture_markdown" {
 			foundCaptureMarkdown = true
+		}
+		if command.Command == "snapshot" {
+			foundSnapshot = true
 		}
 		if command.Command == "capture_screenshot" {
 			foundCaptureScreenshot = true
@@ -54,6 +58,9 @@ func TestRunMCPAgentHelpToolListsCommands(t *testing.T) {
 	}
 	if !foundCaptureMarkdown {
 		t.Fatalf("expected capture_markdown command in registry")
+	}
+	if !foundSnapshot {
+		t.Fatalf("expected snapshot command in registry")
 	}
 	if !foundCaptureScreenshot {
 		t.Fatalf("expected capture_screenshot command in registry")
