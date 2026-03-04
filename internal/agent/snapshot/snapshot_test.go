@@ -83,6 +83,42 @@ func TestBuildFromTreeInteractiveFilters(t *testing.T) {
 	}
 }
 
+func TestBuildFromTreeWalksChildrenOfIgnoredNodes(t *testing.T) {
+	tree := &proto.AccessibilityQueryAXTreeResult{
+		Nodes: []*proto.AccessibilityAXNode{
+			{
+				NodeID:  proto.AccessibilityAXNodeID("1"),
+				Role:    axRole("WebArea"),
+				Ignored: true,
+			},
+			{
+				NodeID:   proto.AccessibilityAXNodeID("2"),
+				ParentID: proto.AccessibilityAXNodeID("1"),
+				Role:     axRole("StaticText"),
+				Name:     axName("Visible text"),
+			},
+			{
+				NodeID:           proto.AccessibilityAXNodeID("3"),
+				ParentID:         proto.AccessibilityAXNodeID("1"),
+				Role:             axRole("button"),
+				Name:             axName("Submit"),
+				BackendDOMNodeID: proto.DOMBackendNodeID(20),
+			},
+		},
+	}
+
+	result := BuildFromTree(tree, Options{})
+	if !strings.Contains(result.Text, "StaticText: Visible text") {
+		t.Fatalf("expected text node in output, got %q", result.Text)
+	}
+	if !strings.Contains(result.Text, "button: Submit") {
+		t.Fatalf("expected button in output, got %q", result.Text)
+	}
+	if _, ok := result.Refs["@e1"]; !ok {
+		t.Fatalf("expected button ref in output, refs=%v", result.Refs)
+	}
+}
+
 func TestFallbackAXTreeUsesFullWhenQueryEmpty(t *testing.T) {
 	queryCalled := 0
 	fullCalled := 0

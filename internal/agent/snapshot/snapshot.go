@@ -11,12 +11,12 @@ import (
 )
 
 type Options struct {
-	Interactive bool   `json:"interactive,omitempty"`
-	Cursor      bool   `json:"cursor,omitempty"`
-	Compact     bool   `json:"compact,omitempty"`
-	Depth       int    `json:"depth,omitempty"`
-	Selector    string `json:"selector,omitempty"`
-	SkipAXEnable bool  `json:"skip_ax_enable,omitempty"`
+	Interactive  bool   `json:"interactive,omitempty"`
+	Cursor       bool   `json:"cursor,omitempty"`
+	Compact      bool   `json:"compact,omitempty"`
+	Depth        int    `json:"depth,omitempty"`
+	Selector     string `json:"selector,omitempty"`
+	SkipAXEnable bool   `json:"skip_ax_enable,omitempty"`
 }
 
 type Ref struct {
@@ -173,32 +173,31 @@ func BuildFromTree(tree *proto.AccessibilityQueryAXTreeResult, opts Options) Res
 
 	var walk func(node *proto.AccessibilityAXNode, depth int)
 	walk = func(node *proto.AccessibilityAXNode, depth int) {
-		if node == nil || node.Ignored {
+		if node == nil {
 			return
 		}
 		if opts.Depth > 0 && depth > opts.Depth {
 			return
 		}
-		if !keep[node.NodeID] {
-			return
-		}
 
-		role := nodeRole(node)
-		name := nodeName(node)
-		label := formatLabel(role, name, opts.Compact)
+		if !node.Ignored && keep[node.NodeID] {
+			role := nodeRole(node)
+			name := nodeName(node)
+			label := formatLabel(role, name, opts.Compact)
 
-		refLabel := ""
-		if shouldRef(node) {
-			refIndex++
-			refLabel = fmt.Sprintf("@e%d", refIndex)
-			refs[refLabel] = Ref{BackendNodeID: node.BackendDOMNodeID, Role: role, Name: name}
-		}
+			refLabel := ""
+			if shouldRef(node) {
+				refIndex++
+				refLabel = fmt.Sprintf("@e%d", refIndex)
+				refs[refLabel] = Ref{BackendNodeID: node.BackendDOMNodeID, Role: role, Name: name}
+			}
 
-		indent := strings.Repeat("  ", depth)
-		if refLabel != "" {
-			fmt.Fprintf(&sb, "%s%s %s\n", indent, refLabel, label)
-		} else {
-			fmt.Fprintf(&sb, "%s%s\n", indent, label)
+			indent := strings.Repeat("  ", depth)
+			if refLabel != "" {
+				fmt.Fprintf(&sb, "%s%s %s\n", indent, refLabel, label)
+			} else {
+				fmt.Fprintf(&sb, "%s%s\n", indent, label)
+			}
 		}
 
 		for _, child := range children[node.NodeID] {
