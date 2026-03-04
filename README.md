@@ -1,40 +1,47 @@
-Roderik is a command-line tool that allows you to navigate, inspect, and interact with elements on a webpage. It uses the Go Rod library for web scraping and automation. You can use it to walk through the DOM, get information about elements, and perform actions like clicking or typing.
+# Roderik
 
-Usage:
-  roderik [flags]
-  roderik [command]
+Roderik is a browser automation CLI with two primary layers:
 
-Available Commands:
-  body        Navigate to the document's body
-  box         Get the box of the current element
-  child       Navigate to the first child of the current element
-  click       Click on the current element
-  completion  Generate the autocompletion script for the specified shell
-  elem        Navigate to the first element that matches the CSS selector
-  head        Navigate to the first heading of the specified level, or any level if none is specified
-  help        Help about any command
-  html        Print the HTML of the current element
-  next        Navigate to the next element
-  parent      Navigate to the parent of the current element
-  prev        Navigate to the previous element
-  rclick      Right click on the current element
-  text        Print the text of the current element
-  type        Type text into the current element
-  walk        Walk to the next element for a number of steps
+- `agent-daemon`: long-lived browser/session runtime
+- `agent-client`: command runner that talks to the daemon (auto-starts it when needed)
 
-Flags:
-  -h, --help   help for roderik
+The legacy interactive DOM-navigation shell still exists, but current development is centered on the agent client/daemon path.
 
-Use "roderik [command] --help" for more information about a command.
+## Quick Start
 
-##Status
-As of now, this is very muc a WiP.
-It kida already works, with most basic interaction and inspection commands present.
-It very much needs refining and better error handling etc.
+```bash
+# 1) Open a page (daemon autostarts)
+./roderik agent-client open https://example.com
 
-Recent reliability tweaks:
-- Heading discovery (`head`, initial load) now evaluates the DOM through an inline function, preventing Rod's cached helper from occasionally disappearing and halting navigation.
-- Multiple `roderik` instances can now run side by side by falling back to disposable Chrome user-data profiles when the shared profile is locked, avoiding singleton panics.
+# 2) Build refs for robust interaction
+./roderik agent-client snapshot -i
+
+# 3) Interact
+./roderik agent-client click @e1
+./roderik agent-client fill @e2 "hello"
+
+# 4) Extract
+./roderik agent-client content
+./roderik agent-client evaluate "(() => document.title)()"
+./roderik agent-client close
+```
+
+## Agent Client Commands (Current)
+
+- Browser/session: `open`, `close`, `ping`, `pages`, `use`, `sync`, `close-tab`, `close-empty`, `cleanup`, `bring-to-front`
+- Interaction: `snapshot`, `click`, `fill`, `type`, `press`, `wait`
+- Read/extract: `get`, `content` (`get_html` alias), `evaluate` (`run_js` alias)
+- Capture/network: `network-list`, `network-save`, `network-set-logging`
+- Client-only (no browser session required): `duck`, `yttrans`
+
+## Desktop + Headless
+
+One runtime can operate both paths:
+
+- Headless Linux backend
+- Windows Chrome desktop backend (`--desktop`, with profile flags)
+
+From WSL, desktop mode delegates to `roderik.exe` on Windows by default for reliability.
 
 ## Data Directories
 - Persistent state now defaults to the system config directory (e.g. `$XDG_CONFIG_HOME/roderik` on Linux/macOS, `%AppData%\Roaming\roderik` on Windows) or `~/.roderik` when the config path is unavailable.
@@ -42,18 +49,22 @@ Recent reliability tweaks:
 - MCP logs are written to `<base>/logs/roderik-mcp.log` unless you override the path via `--log`.
 - Override the defaults with `RODERIK_HOME` (sets the base), or the more specific `RODERIK_USER_DATA_DIR`, `RODERIK_LOG_DIR`, and `RODERIK_DOWNLOAD_DIR` environment variables when you need per-project storage.
 
-## MCP Server Overview
+## MCP Server (Thin Wrapper)
 
-Roderik ships with an MCP server (`go run ./cmd/mcp.go`) that mirrors the CLI commands so agents can drive a shared browser session over stdio. Recent behaviour to keep in mind when wiring a client:
+Run MCP via:
 
-- `load_url` is now enabled by default and should be called before any DOM work. When disabled via `RODERIK_ENABLE_LOAD_URL=0`, the navigation helpers are also withheld so clients don't attempt stale operations.
-- The element discovery tools (`search`, `head`, `elem`) return numbered summaries of the matches and highlight the currently focused index. Follow-up navigation commands can jump directly to the `n`th element by passing `index` to `next`/`prev`.
-- `child`/`parent` reuse the same focus list, so the numbered summaries stay in sync as you traverse the DOM.
-- `html` emits the outer HTML of the focused node; use this after narrowing to the desired index.
-- `computedstyles` returns the focused element’s computed CSS as JSON, matching the `roderik computedstyles` CLI output.
-- `click` and `type` mirror the CLI behaviour, reuse the shared focus list, and report whether fallbacks were needed (href navigation or JS value injection).
-- `run_js` now requires an already-selected element—it no longer accepts a `url` parameter. Clients should `load_url` and navigate before running scripts.
-- When the MCP server is started with `--desktop`, the Windows Chrome session is launched lazily: the GUI only appears once a tool actually needs the browser, avoiding unnecessary pop-ups for non-browsing sessions.
+```bash
+go run ./cmd/mcp.go
+```
+
+The MCP server is a thin command bus over the same agent workflow:
+
+- `agent_help`: lists MCP-exposed command capabilities
+- `agent_run`: executes a named command with args
+- Browser-coupled commands route to daemon actions with optional `backend` override (`headless` or `desktop`)
+- Client-only commands (`duck`, `yttrans`) run without daemon/browser routing
+- Backend sessions are lazy-started on first use
+- `shutdown` stops MCP and closes daemon sessions started by that MCP process
 
 ## Similar
 

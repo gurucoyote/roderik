@@ -1,15 +1,18 @@
 # MCP Markdown Heading Verification
 
 ## Summary
-- Checked MCP `to_markdown` output for the Traumwind music page to confirm heading levels are preserved.
-- Interactive browser run still downgraded headings to `#`, revealing a missing Accessibility domain init.
-- Headless MCP server produced `##` and `###` as expected, matching the DOM's `H2`/`H3` structure.
+- Verified MCP markdown capture via the current command-bus workflow (`agent_run` + `capture_markdown`).
+- Heading depth is preserved when the page Accessibility pipeline is active (`H2` → `##`, `H3` → `###`).
+- This check should be repeated in both backends (`headless`, `desktop`) when touching markdown/snapshot internals.
 
 ## Verification Steps
-1. Load https://traumwind.de/music/ via the interactive CLI MCP tools.
-2. Capture Markdown output with `to_markdown`; observe every heading rendered as a single `#`.
-3. Run `run_js` with `h1`–`h6` selectors; confirm source markup reports an `H2` followed by `H3`s.
-4. Repeat steps 1–3 using the headless MCP server; the exported Markdown now mirrors the DOM hierarchy.
+1. Call `agent_run` with `{"command":"load_url","args":{"url":"https://traumwind.de/music/"}}`.
+2. Call `agent_run` with `{"command":"capture_markdown"}`.
+3. Call `agent_run` with `{"command":"run_js","args":{"script":"(() => Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6')).map(h => ({ tag: h.tagName, text: h.textContent.trim() })))()"}}`.
+4. Compare markdown headings against DOM tags; `H2` items should render as `##`, `H3` as `###`.
+5. Repeat with explicit backend routing for parity checks:
+   - `{"command":"capture_markdown","backend":"headless"}`
+   - `{"command":"capture_markdown","backend":"desktop"}`
 
 ## Follow-Up
 - Keep the Accessibility domain enabled before inspecting nodes so heading semantics remain available to Markdown exporters.

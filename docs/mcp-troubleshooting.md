@@ -1,6 +1,6 @@
 # MCP Troubleshooting Notes
 
-This page collects recurring MCP issues we have hit while driving browsers through the `roderik` server. Keep it updated as new failure modes appear.
+This page collects recurring MCP issues for the current `roderik` MCP command-bus server (`agent_help` / `agent_run`) over the agent-client/daemon workflow.
 
 ## go-rod Helper Functions Missing
 
@@ -14,7 +14,7 @@ This page collects recurring MCP issues we have hit while driving browsers throu
 ## Web Browser Tools Hang After Heavy Use
 
 - **Observed:** October 7, 2025
-- **Trigger:** Repeated `web-browser__to_markdown` calls on large sites caused every subsequent MPC tool to fail instantly with “tool call failed”.
+- **Trigger:** Repeated markdown capture calls on large sites caused subsequent MCP calls to fail instantly with “tool call failed”.
 - **What we saw:**
   - `roderik-mcp.log` stopped logging entirely after the last successful call.
   - Deleting the Chrome `user_data` profile did not help.
@@ -22,15 +22,31 @@ This page collects recurring MCP issues we have hit while driving browsers throu
 - **Resolution:** Restarting the Codex CLI agent (the process hosting the MCP bridge) cleared the hang. We later fixed an unrelated charset bug for ISO‑8859‑1 responses, but that was not the root cause of the hang.
 - **Takeaway:** When every tool call starts failing immediately, restart the hosting agent or bridge process first. Then inspect the MCP logs for the most recent successful run to confirm whether the server stopped responding.
 
+## Stale Daemon Binary / Capability Mismatch
+
+- **Symptom:** MCP returns errors like `daemon backend <...> does not advertise action support (stale daemon; restart required)`.
+- **Why it happens:** MCP now checks daemon-advertised capabilities via `ping`. If an older daemon binary is still running, newer actions are rejected.
+- **Resolution:**
+  - Stop existing `roderik` daemon/client processes.
+  - Restart MCP so it lazily starts fresh managed sessions.
+  - Re-run the failing call.
+- **Takeaway:** After updating binaries, always restart long-running daemon sessions before validating new MCP features.
+
+## Backend Routing Confusion (Headless vs Desktop)
+
+- **Symptom:** Calls succeed but target the wrong browser context.
+- **Why it happens:** Browser-coupled MCP commands default to a backend unless explicitly overridden.
+- **Resolution:** Pass `backend` explicitly in `agent_run` calls (`"headless"` or `"desktop"`).
+- **Takeaway:** For deterministic runs and debugging, include `backend` on all browser-coupled calls.
+
 ## Markdown Heading Regression Test
 
-Use this quick sanity check when confirming `to_markdown` renders heading levels correctly:
+Use this quick sanity check when confirming markdown capture renders heading levels correctly:
 
-1. `load_url` with `https://traumwind.de/music/`.
-2. `to_markdown` with no extra arguments.
-3. `run_js` with  
+1. `agent_run` with `{"command":"load_url","args":{"url":"https://traumwind.de/music/"}}`.
+2. `agent_run` with `{"command":"capture_markdown"}`.
+3. `agent_run` with `{"command":"run_js","args":{"script":"..."}}` where script is:
    ```js
    (() => Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6')).map(h => ({ tag: h.tagName, text: h.textContent.trim() })))()
    ```
 4. Compare the markdown output: “The Joy of Noise” should appear as `##`, while tracks such as “Ecliptic 1972-B” render as `###`. If all headings collapse to a single `#`, the regression is back.
-

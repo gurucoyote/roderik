@@ -1,4 +1,4 @@
-# MCP → Agent Client/Daemon Parity Matrix (2026-03-03)
+# MCP → Agent Client/Daemon Parity Matrix (2026-03-04)
 
 This document defines migration decisions for moving `roderik mcp` to a thin wrapper over the new `agent-client` / `agent-daemon` architecture.
 
@@ -16,18 +16,18 @@ This document defines migration decisions for moving `roderik mcp` to a thin wra
 
 | MCP tool/capability | Migrated target | Execution mode | Status | Owner ticket |
 |---|---|---|---|---|
-| `duck` | `agent-client duck` (+ MCP adapter) | client-only | planned | `roderik-8ol` |
-| `yttrans` | `agent-client yttrans` (+ MCP adapter) | client-only | planned | `roderik-f42` |
-| `network_list` | `agent-client network-list` / daemon action | daemon | planned | `roderik-rp9` |
-| `network_save` | `agent-client network-save` / daemon action | daemon | planned | `roderik-rp9` |
-| `network_set_logging` | `agent-client network-set-logging` / daemon action | daemon | planned | `roderik-rp9` |
-| MCP `shutdown` behavior | MCP adapter -> daemon shutdown | daemon lifecycle | planned | `roderik-p21` |
+| `duck` | `agent-client duck` (+ MCP adapter) | client-only | shipped | `roderik-8ol` |
+| `yttrans` | `agent-client yttrans` (+ MCP adapter) | client-only | shipped | `roderik-f42` |
+| `network_list` | `agent-client network-list` / daemon action | daemon | shipped | `roderik-rp9` |
+| `network_save` | `agent-client network-save` / daemon action | daemon | shipped | `roderik-rp9` |
+| `network_set_logging` | `agent-client network-set-logging` / daemon action | daemon | shipped | `roderik-rp9` |
+| MCP `shutdown` behavior | MCP adapter -> daemon shutdown | daemon lifecycle | shipped | `roderik-p21` |
 
 ## Full Tool Matrix
 
 Legend:
 - **covered**: can already be mapped to current client/daemon actions.
-- **migrate-now**: required for cutover; owner ticket exists.
+- **shipped**: implemented and available in current MCP thin-wrapper flow.
 - **do-not-migrate**: explicitly not required in the new architecture.
 - **defer**: not cutover-critical; revisit after thin-wrapper baseline.
 
@@ -37,15 +37,15 @@ Legend:
 | `get_html` | `agent-client content` | daemon | covered | `roderik-p21` |
 | `text` | `agent-client get text` (+ adapter formatting) | daemon | covered | `roderik-p21` |
 | `run_js` | `agent-client evaluate` | daemon | covered | `roderik-p21` |
-| `duck` | new `agent-client duck` | client-only | migrate-now | `roderik-8ol` |
-| `yttrans` | new `agent-client yttrans` | client-only | migrate-now | `roderik-f42` |
-| `network_list` | new `agent-client network-list` | daemon | migrate-now | `roderik-rp9` |
-| `network_save` | new `agent-client network-save` | daemon | migrate-now | `roderik-rp9` |
-| `network_set_logging` | new `agent-client network-set-logging` | daemon | migrate-now | `roderik-rp9` |
-| `shutdown` | MCP adapter shutdowns daemon + wrapper session | daemon lifecycle | migrate-now | `roderik-p21` |
-| `to_markdown` | no direct action yet | daemon | defer | `roderik-p21` |
-| `capture_screenshot` | no direct action yet | daemon | defer | `roderik-p21` |
-| `capture_pdf` | no direct action yet | daemon | defer | `roderik-p21` |
+| `duck` | `agent-client duck` | client-only | shipped | `roderik-8ol` |
+| `yttrans` | `agent-client yttrans` | client-only | shipped | `roderik-f42` |
+| `network_list` | `agent-client network-list` | daemon | shipped | `roderik-rp9` |
+| `network_save` | `agent-client network-save` | daemon | shipped | `roderik-rp9` |
+| `network_set_logging` | `agent-client network-set-logging` | daemon | shipped | `roderik-rp9` |
+| `shutdown` | MCP adapter shuts down managed daemon sessions + wrapper | daemon lifecycle | shipped | `roderik-p21` |
+| `to_markdown` | `capture_markdown` routed to daemon `capture-markdown` | daemon | shipped | `roderik-p21` |
+| `capture_screenshot` | routed to daemon `capture-screenshot` | daemon | shipped | `roderik-p21` |
+| `capture_pdf` | routed to daemon `capture-pdf` | daemon | shipped | `roderik-p21` |
 | `box` | no direct action yet | daemon | defer | `roderik-p21` |
 | `computedstyles` | no direct action yet | daemon | defer | `roderik-p21` |
 | `describe` | no direct action yet | daemon | defer | `roderik-p21` |
@@ -63,6 +63,6 @@ Legend:
 
 ## Notes
 
-- `yttrans` exists in MCP today, but is not currently represented in `internal/ai/tools/registry.go`; migration work should normalize registry + MCP exposure via the new adapter path.
-- `roderik-p21` currently depends on all cutover-critical tickets: `roderik-8ol`, `roderik-f42`, `roderik-rp9`, `roderik-9c0`.
+- MCP command-bus interface is now `agent_help` + `agent_run`; browser-coupled commands accept optional backend override (`headless` / `desktop`), client-only commands reject backend/session overrides.
+- `roderik-p21` owns thin-wrapper orchestration semantics (lazy daemon start, dual backend sessions, managed shutdown).
 - Session naming/routing convention for `roderik-p21`: canonical managed sessions should be stable (for example `mcp-headless` and `mcp-desktop`) so backend overrides resolve predictably.
