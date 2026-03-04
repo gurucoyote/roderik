@@ -35,9 +35,18 @@ type mcpManagedSession struct {
 	capabilities map[string]struct{}
 }
 
+type mcpSnapshotState struct {
+	Text           string
+	Lines          []string
+	Refs           []string
+	RefsGeneration int
+	RefsValid      bool
+}
+
 type mcpDaemonRuntime struct {
 	mu       sync.Mutex
 	sessions map[mcpBackend]mcpManagedSession
+	lastSnap map[mcpBackend]mcpSnapshotState
 
 	send      func(context.Context, client.Config, protocol.Request) (protocol.Response, error)
 	reachable func(string) bool
@@ -58,6 +67,7 @@ func newMCPDaemonRuntime() *mcpDaemonRuntime {
 				},
 			},
 		},
+		lastSnap:  map[mcpBackend]mcpSnapshotState{},
 		send:      client.Send,
 		reachable: daemonSessionReachable,
 	}
@@ -130,6 +140,28 @@ func (r *mcpDaemonRuntime) actionSupported(backend mcpBackend, action string) bo
 	}
 	_, exists := entry.capabilities[action]
 	return exists
+}
+
+func (r *mcpDaemonRuntime) lastSnapshot(backend mcpBackend) (mcpSnapshotState, bool) {
+	if r == nil {
+		return mcpSnapshotState{}, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state, ok := r.lastSnap[backend]
+	return state, ok
+}
+
+func (r *mcpDaemonRuntime) setLastSnapshot(backend mcpBackend, state mcpSnapshotState) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.lastSnap == nil {
+		r.lastSnap = map[mcpBackend]mcpSnapshotState{}
+	}
+	r.lastSnap[backend] = state
 }
 
 func (r *mcpDaemonRuntime) shutdownOpenedSessions(ctx context.Context) error {

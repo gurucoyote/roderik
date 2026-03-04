@@ -29,6 +29,7 @@ func TestRunMCPAgentHelpToolListsCommands(t *testing.T) {
 	}
 	foundDuck := false
 	foundSnapshot := false
+	foundSnapshotDiff := false
 	foundCaptureMarkdown := false
 	foundCaptureScreenshot := false
 	foundCapturePDF := false
@@ -42,6 +43,9 @@ func TestRunMCPAgentHelpToolListsCommands(t *testing.T) {
 		}
 		if command.Command == "snapshot" {
 			foundSnapshot = true
+		}
+		if command.Command == "snapshot_diff" {
+			foundSnapshotDiff = true
 		}
 		if command.Command == "capture_screenshot" {
 			foundCaptureScreenshot = true
@@ -61,6 +65,9 @@ func TestRunMCPAgentHelpToolListsCommands(t *testing.T) {
 	}
 	if !foundSnapshot {
 		t.Fatalf("expected snapshot command in registry")
+	}
+	if !foundSnapshotDiff {
+		t.Fatalf("expected snapshot_diff command in registry")
 	}
 	if !foundCaptureScreenshot {
 		t.Fatalf("expected capture_screenshot command in registry")

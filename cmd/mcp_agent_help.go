@@ -79,6 +79,26 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 			},
 		},
 		{
+			Command:         "snapshot_diff",
+			Summary:         "Diff snapshot changes across steps",
+			Execution:       "daemon",
+			BackendOverride: true,
+			DaemonAction:    "snapshot",
+			Params: map[string]any{
+				"from":              map[string]any{"type": "object", "required": false},
+				"to":                map[string]any{"type": "object", "required": false},
+				"ignore_roles":      map[string]any{"type": "array", "required": false},
+				"ignore_selectors":  map[string]any{"type": "array", "required": false},
+				"ignore_text_regex": map[string]any{"type": "array", "required": false},
+				"max_items":         map[string]any{"type": "number", "required": false},
+			},
+			Examples: []string{
+				`{"command":"snapshot_diff"}`,
+				`{"command":"snapshot_diff","args":{"ignore_text_regex":["\\d{2}:\\d{2}"],"ignore_roles":["StaticText"]}}`,
+				`{"command":"snapshot_diff","args":{"from":{"text":"@e1 heading \"Old\"","refs_generation":3},"to":{"text":"@e1 heading \"New\"","refs_generation":4}}}`,
+			},
+		},
+		{
 			Command:         "capture_markdown",
 			Summary:         "Capture page content as Markdown",
 			Execution:       "daemon",
