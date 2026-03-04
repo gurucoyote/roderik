@@ -15,7 +15,14 @@ func runMCPAgentRunTool(ctx context.Context, runtime *mcpDaemonRuntime, input ma
 		return nil, fmt.Errorf("agent_run: command is required")
 	}
 	if _, ok := findMCPAgentCommand(command); !ok {
-		return nil, fmt.Errorf("agent_run: unknown command %q", command)
+		suggestions := closestSuggestions(command, mcpAgentCommandNames(), 3)
+		if len(suggestions) == 0 {
+			return nil, fmt.Errorf("agent_run: unknown command %q; call agent_help for available commands", command)
+		}
+		if len(suggestions) == 1 {
+			return nil, fmt.Errorf("agent_run: unknown command %q; did you mean %q?", command, suggestions[0])
+		}
+		return nil, fmt.Errorf("agent_run: unknown command %q; did you mean one of %q?", command, strings.Join(suggestions, `", "`))
 	}
 
 	args, err := extractMCPAgentRunArgs(input["args"])
@@ -129,4 +136,13 @@ func extractMCPAgentRunArgs(raw any) (map[string]any, error) {
 		}
 	}
 	return nil, fmt.Errorf("args must be an object")
+}
+
+func mcpAgentCommandNames() []string {
+	registry := mcpAgentCommandRegistry()
+	out := make([]string, 0, len(registry))
+	for _, capability := range registry {
+		out = append(out, capability.Command)
+	}
+	return out
 }

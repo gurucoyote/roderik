@@ -306,6 +306,13 @@ func TestRunMCPAgentRunToolRejectsUnknownCommand(t *testing.T) {
 	}
 }
 
+func TestRunMCPAgentRunToolSuggestsClosestCommand(t *testing.T) {
+	_, err := runMCPAgentRunTool(context.Background(), nil, map[string]any{"command": "captur_markdown"})
+	if err == nil || !strings.Contains(err.Error(), `did you mean "capture_markdown"`) {
+		t.Fatalf("expected suggestion in error, got %v", err)
+	}
+}
+
 func TestRunMCPAgentRunToolRejectsInvalidArgsType(t *testing.T) {
 	_, err := runMCPAgentRunTool(context.Background(), nil, map[string]any{
 		"command": "duck",

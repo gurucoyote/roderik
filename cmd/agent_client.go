@@ -75,6 +75,10 @@ Client-only actions (no browser/daemon required):
 		}
 		parsed, err := client.ParseCommand(args)
 		if err != nil {
+			if strings.Contains(err.Error(), "unknown command") {
+				suggestions := closestSuggestions(args[0], agentClientKnownActions(), 3)
+				return formatUnknownWithSuggestions("agent-client:", args[0], suggestions)
+			}
 			return err
 		}
 		if isClientOnlyAction(parsed.Action) {
@@ -234,6 +238,15 @@ func maybeHandleAgentClientHelp(cmd *cobra.Command, args []string) (bool, error)
 		return true, nil
 	}
 	return true, fmt.Errorf("unknown agent-client action %q", name)
+}
+
+func agentClientKnownActions() []string {
+	registry := agentClientActionHelpRegistry()
+	out := make([]string, 0, len(registry))
+	for _, entry := range registry {
+		out = append(out, entry.Action)
+	}
+	return out
 }
 
 func runDelegatedAgentClient(cmd *cobra.Command, delegateBase []string, delegateArgs []string, action string) error {
