@@ -27,6 +27,23 @@ func TestRunMCPAgentHelpToolListsCommands(t *testing.T) {
 	if len(payload.Commands) == 0 {
 		t.Fatalf("expected commands in payload")
 	}
+	foundClick := false
+	foundMouseMove := false
+	foundMouseClick := false
+	foundFill := false
+	foundType := false
+	foundPress := false
+	foundWait := false
+	foundPages := false
+	foundUse := false
+	foundSync := false
+	foundBringToFront := false
+	foundCloseTab := false
+	foundCloseEmpty := false
+	foundCleanup := false
+	foundPing := false
+	foundClose := false
+	foundGet := false
 	foundDuck := false
 	foundSnapshot := false
 	foundSnapshotDiff := false
@@ -35,6 +52,57 @@ func TestRunMCPAgentHelpToolListsCommands(t *testing.T) {
 	foundCapturePDF := false
 	foundToMarkdown := false
 	for _, command := range payload.Commands {
+		if command.Command == "click" {
+			foundClick = true
+		}
+		if command.Command == "mouse_move" {
+			foundMouseMove = true
+		}
+		if command.Command == "mouse_click" {
+			foundMouseClick = true
+		}
+		if command.Command == "fill" {
+			foundFill = true
+		}
+		if command.Command == "type" {
+			foundType = true
+		}
+		if command.Command == "press" {
+			foundPress = true
+		}
+		if command.Command == "wait" {
+			foundWait = true
+		}
+		if command.Command == "pages" {
+			foundPages = true
+		}
+		if command.Command == "use" {
+			foundUse = true
+		}
+		if command.Command == "sync" {
+			foundSync = true
+		}
+		if command.Command == "bring_to_front" {
+			foundBringToFront = true
+		}
+		if command.Command == "close_tab" {
+			foundCloseTab = true
+		}
+		if command.Command == "close_empty" {
+			foundCloseEmpty = true
+		}
+		if command.Command == "cleanup" {
+			foundCleanup = true
+		}
+		if command.Command == "ping" {
+			foundPing = true
+		}
+		if command.Command == "close" {
+			foundClose = true
+		}
+		if command.Command == "get" {
+			foundGet = true
+		}
 		if command.Command == "duck" {
 			foundDuck = true
 		}
@@ -56,6 +124,57 @@ func TestRunMCPAgentHelpToolListsCommands(t *testing.T) {
 		if command.Command == "to_markdown" {
 			foundToMarkdown = true
 		}
+	}
+	if !foundClick {
+		t.Fatalf("expected click command in registry")
+	}
+	if !foundMouseMove {
+		t.Fatalf("expected mouse_move command in registry")
+	}
+	if !foundMouseClick {
+		t.Fatalf("expected mouse_click command in registry")
+	}
+	if !foundFill {
+		t.Fatalf("expected fill command in registry")
+	}
+	if !foundType {
+		t.Fatalf("expected type command in registry")
+	}
+	if !foundPress {
+		t.Fatalf("expected press command in registry")
+	}
+	if !foundWait {
+		t.Fatalf("expected wait command in registry")
+	}
+	if !foundPages {
+		t.Fatalf("expected pages command in registry")
+	}
+	if !foundUse {
+		t.Fatalf("expected use command in registry")
+	}
+	if !foundSync {
+		t.Fatalf("expected sync command in registry")
+	}
+	if !foundBringToFront {
+		t.Fatalf("expected bring_to_front command in registry")
+	}
+	if !foundCloseTab {
+		t.Fatalf("expected close_tab command in registry")
+	}
+	if !foundCloseEmpty {
+		t.Fatalf("expected close_empty command in registry")
+	}
+	if !foundCleanup {
+		t.Fatalf("expected cleanup command in registry")
+	}
+	if !foundPing {
+		t.Fatalf("expected ping command in registry")
+	}
+	if !foundClose {
+		t.Fatalf("expected close command in registry")
+	}
+	if !foundGet {
+		t.Fatalf("expected get command in registry")
 	}
 	if !foundDuck {
 		t.Fatalf("expected duck command in registry")

@@ -96,6 +96,48 @@ func TestParseCleanup(t *testing.T) {
 	}
 }
 
+func TestParseMouseMove(t *testing.T) {
+	cmd, err := ParseCommand([]string{"mouse-move", "120.5", "240"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "mouse-move" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	expected := map[string]any{"x": 120.5, "y": 240.0}
+	if !reflect.DeepEqual(cmd.Params, expected) {
+		t.Fatalf("unexpected params: %#v", cmd.Params)
+	}
+}
+
+func TestParseMouseClick(t *testing.T) {
+	cmd, err := ParseCommand([]string{"mouse-click", "120", "240", "right", "2"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "mouse-click" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	expected := map[string]any{"x": 120.0, "y": 240.0, "button": "right", "count": 2}
+	if !reflect.DeepEqual(cmd.Params, expected) {
+		t.Fatalf("unexpected params: %#v", cmd.Params)
+	}
+}
+
+func TestParseMouseMoveRequiresCoordinates(t *testing.T) {
+	_, err := ParseCommand([]string{"mouse-move", "120"})
+	if err == nil || !strings.Contains(err.Error(), "mouse-move requires x and y") {
+		t.Fatalf("expected coordinate error, got %v", err)
+	}
+}
+
+func TestParseMouseClickRejectsInvalidCount(t *testing.T) {
+	_, err := ParseCommand([]string{"mouse-click", "120", "240", "left", "many"})
+	if err == nil || !strings.Contains(err.Error(), "invalid count") {
+		t.Fatalf("expected invalid count error, got %v", err)
+	}
+}
+
 func TestParseEvaluateAlias(t *testing.T) {
 	cmd, err := ParseCommand([]string{"run_js", "() => 1"})
 	if err != nil {

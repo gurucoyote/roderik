@@ -163,6 +163,226 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 			},
 		},
 		{
+			Command:         "click",
+			Summary:         "Click a selector or @ref target",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "click",
+			Params: map[string]any{
+				"target": map[string]any{"type": "string", "required": true},
+			},
+			Examples: []string{
+				`{"command":"click","args":{"target":"@e1"}}`,
+			},
+		},
+		{
+			Command:         "mouse_move",
+			Summary:         "Move the mouse to absolute page coordinates",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "mouse-move",
+			Params: map[string]any{
+				"x": map[string]any{"type": "number", "required": true},
+				"y": map[string]any{"type": "number", "required": true},
+			},
+			Examples: []string{
+				`{"command":"mouse_move","args":{"x":120,"y":240}}`,
+			},
+		},
+		{
+			Command:         "mouse_click",
+			Summary:         "Click absolute page coordinates",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "mouse-click",
+			Params: map[string]any{
+				"x":      map[string]any{"type": "number", "required": true},
+				"y":      map[string]any{"type": "number", "required": true},
+				"button": map[string]any{"type": "string", "required": false},
+				"count":  map[string]any{"type": "number", "required": false},
+			},
+			Examples: []string{
+				`{"command":"mouse_click","args":{"x":120,"y":240}}`,
+				`{"command":"mouse_click","args":{"x":120,"y":240,"button":"right","count":2}}`,
+			},
+		},
+		{
+			Command:         "fill",
+			Summary:         "Fill a selector or @ref target with text",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "fill",
+			Params: map[string]any{
+				"target": map[string]any{"type": "string", "required": true},
+				"text":   map[string]any{"type": "string", "required": true},
+			},
+			Examples: []string{
+				`{"command":"fill","args":{"target":"@e2","text":"hello"}}`,
+			},
+		},
+		{
+			Command:         "type",
+			Summary:         "Type into a selector or @ref target",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "type",
+			Params: map[string]any{
+				"target": map[string]any{"type": "string", "required": true},
+				"text":   map[string]any{"type": "string", "required": true},
+			},
+			Examples: []string{
+				`{"command":"type","args":{"target":"@e2","text":"hello"}}`,
+			},
+		},
+		{
+			Command:         "press",
+			Summary:         "Press a keyboard key in the current page",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "press",
+			Params: map[string]any{
+				"key": map[string]any{"type": "string", "required": true},
+			},
+			Examples: []string{
+				`{"command":"press","args":{"key":"Enter"}}`,
+			},
+		},
+		{
+			Command:         "wait",
+			Summary:         "Wait for selector/url/text/load/js/refs-valid conditions",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "wait",
+			Params: map[string]any{
+				"selector":   map[string]any{"type": "string", "required": false},
+				"ms":         map[string]any{"type": "number", "required": false},
+				"url":        map[string]any{"type": "string", "required": false},
+				"text":       map[string]any{"type": "string", "required": false},
+				"load":       map[string]any{"type": "string", "required": false},
+				"fn":         map[string]any{"type": "string", "required": false},
+				"refs_valid": map[string]any{"type": "boolean", "required": false},
+			},
+			Examples: []string{
+				`{"command":"wait","args":{"selector":"main"}}`,
+				`{"command":"wait","args":{"refs_valid":true}}`,
+			},
+		},
+		{
+			Command:         "pages",
+			Summary:         "List open pages and tabs",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "pages",
+			Examples: []string{
+				`{"command":"pages"}`,
+			},
+		},
+		{
+			Command:         "use",
+			Summary:         "Switch the active page or tab",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "use",
+			Params: map[string]any{
+				"target_id": map[string]any{"type": "string", "required": false},
+				"index":     map[string]any{"type": "number", "required": false},
+			},
+			Examples: []string{
+				`{"command":"use","args":{"index":1}}`,
+			},
+		},
+		{
+			Command:         "sync",
+			Summary:         "Sync the active page to a matching browser target",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "sync",
+			Params: map[string]any{
+				"query": map[string]any{"type": "string", "required": true},
+			},
+			Examples: []string{
+				`{"command":"sync","args":{"query":"Example Domain"}}`,
+			},
+		},
+		{
+			Command:         "bring_to_front",
+			Summary:         "Bring the active page or tab to the front",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "bring-to-front",
+			Examples: []string{
+				`{"command":"bring_to_front"}`,
+			},
+		},
+		{
+			Command:         "close_tab",
+			Summary:         "Close the active page or a selected tab",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "close-tab",
+			Params: map[string]any{
+				"target_id": map[string]any{"type": "string", "required": false},
+				"index":     map[string]any{"type": "number", "required": false},
+			},
+			Examples: []string{
+				`{"command":"close_tab","args":{"index":1}}`,
+			},
+		},
+		{
+			Command:         "close_empty",
+			Summary:         "Close blank or empty tabs",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "close-empty",
+			Examples: []string{
+				`{"command":"close_empty"}`,
+			},
+		},
+		{
+			Command:         "cleanup",
+			Summary:         "Run best-effort browser session cleanup",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "cleanup",
+			Examples: []string{
+				`{"command":"cleanup"}`,
+			},
+		},
+		{
+			Command:         "ping",
+			Summary:         "Check daemon and session health",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "ping",
+			Examples: []string{
+				`{"command":"ping"}`,
+			},
+		},
+		{
+			Command:         "close",
+			Summary:         "Close the daemon session or browser",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "close",
+			Examples: []string{
+				`{"command":"close"}`,
+			},
+		},
+		{
+			Command:         "get",
+			Summary:         "Get lightweight page state such as url or title",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "get",
+			Params: map[string]any{
+				"field":  map[string]any{"type": "string", "required": true},
+				"target": map[string]any{"type": "string", "required": false},
+			},
+			Examples: []string{
+				`{"command":"get","args":{"field":"title"}}`,
+			},
+		},
+		{
 			Command:         "network_list",
 			Summary:         "List captured network entries with filters",
 			Execution:       "daemon",

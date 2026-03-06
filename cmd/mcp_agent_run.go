@@ -62,6 +62,108 @@ func runMCPAgentRunTool(ctx context.Context, runtime *mcpDaemonRuntime, input ma
 			return nil, err
 		}
 		return mcp.NewToolResultText(text), nil
+	case "click":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "click", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
+	case "mouse_move":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "mouse-move", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
+	case "mouse_click":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "mouse-click", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
+	case "fill":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "fill", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
+	case "type":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "type", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
+	case "press":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "press", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
+	case "wait":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "wait", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
+	case "pages":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "pages", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
+	case "use":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "use", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
+	case "sync":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "sync", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
+	case "bring_to_front":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "bring-to-front", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
+	case "close_tab":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "close-tab", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
+	case "close_empty":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "close-empty", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
+	case "cleanup":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "cleanup", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
+	case "ping":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "ping", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
+	case "close":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "close", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
+	case "get":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "get", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
 	case "snapshot_diff":
 		text, err := runMCPSnapshotDiffTool(ctx, runtime, args)
 		if err != nil {

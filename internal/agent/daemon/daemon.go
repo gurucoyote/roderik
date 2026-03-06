@@ -475,6 +475,10 @@ func dispatchRequest(ctx context.Context, req protocol.Request, session *Session
 		return handleEvaluate(ctx, req, session, cfg)
 	case "click":
 		return handleClick(ctx, req, session, cfg)
+	case "mouse-move":
+		return handleMouseMove(ctx, req, session, cfg)
+	case "mouse-click":
+		return handleMouseClick(ctx, req, session, cfg)
 	case "fill":
 		return handleFill(ctx, req, session, cfg)
 	case "type":
@@ -562,6 +566,8 @@ func daemonSupportedActions() []string {
 		"capture-pdf",
 		"evaluate",
 		"click",
+		"mouse-move",
+		"mouse-click",
 		"fill",
 		"type",
 		"press",
@@ -983,6 +989,18 @@ type targetTextParams struct {
 	Text   string `json:"text"`
 }
 
+type mouseMoveParams struct {
+	X *float64 `json:"x"`
+	Y *float64 `json:"y"`
+}
+
+type mouseClickParams struct {
+	X      *float64 `json:"x"`
+	Y      *float64 `json:"y"`
+	Button string   `json:"button"`
+	Count  int      `json:"count"`
+}
+
 type getParams struct {
 	Field  string `json:"field"`
 	Target string `json:"target"`
@@ -1064,6 +1082,67 @@ func handleClick(ctx context.Context, req protocol.Request, session *Session, cf
 	}
 	clearRefs(session)
 	return successResponseWithRefs(req.ID, session, map[string]any{"target": params.Target})
+}
+
+func handleMouseMove(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	var params mouseMoveParams
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("mouse-move params: %w", err))
+	}
+	if params.X == nil || params.Y == nil {
+		return errorResponse(req.ID, errors.New("mouse-move: x and y required"))
+	}
+	x, y := *params.X, *params.Y
+	page, err := ensurePage(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	if err := page.Mouse.MoveTo(proto.NewPoint(x, y)); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("mouse-move: %w", err))
+	}
+	if cfg.Desktop {
+		if resp := bringPageToFront(req.ID, session); resp != nil {
+			return *resp
+		}
+	}
+	return successResponseWithRefs(req.ID, session, map[string]any{"x": x, "y": y})
+}
+
+func handleMouseClick(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	var params mouseClickParams
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("mouse-click params: %w", err))
+	}
+	if params.X == nil || params.Y == nil {
+		return errorResponse(req.ID, errors.New("mouse-click: x and y required"))
+	}
+	button, err := resolveMouseButton(params.Button)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	x, y := *params.X, *params.Y
+	page, err := ensurePage(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	count := params.Count
+	if count <= 0 {
+		count = 1
+	}
+	point := proto.NewPoint(x, y)
+	if err := page.Mouse.MoveTo(point); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("mouse-click move: %w", err))
+	}
+	if err := page.Mouse.Click(button, count); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("mouse-click: %w", err))
+	}
+	if cfg.Desktop {
+		if resp := bringPageToFront(req.ID, session); resp != nil {
+			return *resp
+		}
+	}
+	clearRefs(session)
+	return successResponseWithRefs(req.ID, session, map[string]any{"x": x, "y": y, "button": string(button), "count": count})
 }
 
 func handleFill(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
@@ -2258,6 +2337,20 @@ func waitForRefsValidity(session *Session, want bool, timeout time.Duration) err
 			return fmt.Errorf("wait refs_valid: timeout waiting for %t", want)
 		}
 		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+func resolveMouseButton(raw string) (proto.InputMouseButton, error) {
+	button := strings.ToLower(strings.TrimSpace(raw))
+	switch button {
+	case "", "left":
+		return proto.InputMouseButtonLeft, nil
+	case "middle":
+		return proto.InputMouseButtonMiddle, nil
+	case "right":
+		return proto.InputMouseButtonRight, nil
+	default:
+		return "", fmt.Errorf("mouse-click: unsupported button %q", raw)
 	}
 }
 

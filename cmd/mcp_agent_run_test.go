@@ -79,6 +79,157 @@ func TestRunMCPAgentRunToolDispatchesDaemonCommand(t *testing.T) {
 	}
 }
 
+func TestRunMCPAgentRunToolDispatchesInteractionCommands(t *testing.T) {
+	tests := []struct {
+		name       string
+		command    string
+		daemon     string
+		args       map[string]any
+		wantFields []string
+	}{
+		{name: "click", command: "click", daemon: "click", args: map[string]any{"target": "@e1"}, wantFields: []string{`"target": "@e1"`, `"refs_valid": true`}},
+		{name: "mouse_move", command: "mouse_move", daemon: "mouse-move", args: map[string]any{"x": 120.0, "y": 240.0}, wantFields: []string{`"x": 120`, `"y": 240`}},
+		{name: "mouse_click", command: "mouse_click", daemon: "mouse-click", args: map[string]any{"x": 120.0, "y": 240.0, "button": "right", "count": 2.0}, wantFields: []string{`"button": "right"`, `"count": 2`}},
+		{name: "fill", command: "fill", daemon: "fill", args: map[string]any{"target": "@e2", "text": "hello"}, wantFields: []string{`"target": "@e2"`, `"refs_generation": 3`}},
+		{name: "type", command: "type", daemon: "type", args: map[string]any{"target": "@e2", "text": "hello"}, wantFields: []string{`"target": "@e2"`, `"refs_generation": 3`}},
+		{name: "press", command: "press", daemon: "press", args: map[string]any{"key": "Enter"}, wantFields: []string{`"key": "Enter"`, `"refs_generation": 3`}},
+		{name: "wait", command: "wait", daemon: "wait", args: map[string]any{"refs_valid": true}, wantFields: []string{`"refs_valid": true`}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := newTestMCPRuntime(tc.daemon)
+			rt.dispatch = func(ctx context.Context, s *daemon.Session, cfg daemon.Config, req protocol.Request) protocol.Response {
+				ok := true
+				if req.Action != tc.daemon {
+					t.Fatalf("unexpected action %q", req.Action)
+				}
+				var params map[string]any
+				if err := json.Unmarshal(req.Params, &params); err != nil {
+					t.Fatalf("decode params: %v", err)
+				}
+				for key, want := range tc.args {
+					if params[key] != want {
+						t.Fatalf("unexpected %s: got %#v want %#v", key, params[key], want)
+					}
+				}
+				resp := map[string]any{"refs_valid": true, "refs_generation": float64(3)}
+				for key, value := range tc.args {
+					resp[key] = value
+				}
+				data, _ := json.Marshal(resp)
+				return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}
+			}
+
+			out, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{"command": tc.command, "args": tc.args})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			text := mustMCPTextResult(t, out)
+			for _, want := range tc.wantFields {
+				if !strings.Contains(text, want) {
+					t.Fatalf("expected %q in output %s", want, text)
+				}
+			}
+		})
+	}
+}
+
+func TestRunMCPAgentRunToolDispatchesSessionCommands(t *testing.T) {
+	tests := []struct {
+		name       string
+		command    string
+		daemon     string
+		args       map[string]any
+		response   map[string]any
+		wantFields []string
+	}{
+		{name: "pages", command: "pages", daemon: "pages", args: map[string]any{}, response: map[string]any{"pages": []map[string]any{{"index": 0, "title": "Example", "url": "https://example.com"}}, "refs_valid": true}, wantFields: []string{`"pages"`, `"title": "Example"`}},
+		{name: "use", command: "use", daemon: "use", args: map[string]any{"index": float64(1)}, response: map[string]any{"target_id": "target-1", "title": "Example", "url": "https://example.com", "refs_generation": float64(4)}, wantFields: []string{`"target_id": "target-1"`, `"title": "Example"`}},
+		{name: "sync", command: "sync", daemon: "sync", args: map[string]any{"query": "Example"}, response: map[string]any{"query": "Example", "target_id": "target-1", "title": "Example", "url": "https://example.com"}, wantFields: []string{`"query": "Example"`, `"target_id": "target-1"`}},
+		{name: "bring_to_front", command: "bring_to_front", daemon: "bring-to-front", args: map[string]any{}, response: map[string]any{"brought_to_front": true}, wantFields: []string{`"brought_to_front": true`}},
+		{name: "close_tab", command: "close_tab", daemon: "close-tab", args: map[string]any{"index": float64(1)}, response: map[string]any{"target_id": "target-1", "closed": true}, wantFields: []string{`"closed": true`, `"target_id": "target-1"`}},
+		{name: "close_empty", command: "close_empty", daemon: "close-empty", args: map[string]any{}, response: map[string]any{"closed_count": float64(2), "closed_ids": []string{"a", "b"}}, wantFields: []string{`"closed_count": 2`, `"closed_ids"`}},
+		{name: "cleanup", command: "cleanup", daemon: "cleanup", args: map[string]any{}, response: map[string]any{"verified": true, "closed_count": float64(1)}, wantFields: []string{`"verified": true`, `"closed_count": 1`}},
+		{name: "ping", command: "ping", daemon: "ping", args: map[string]any{}, response: map[string]any{"message": "pong", "protocol_version": "1"}, wantFields: []string{`"message": "pong"`, `"protocol_version": "1"`}},
+		{name: "close", command: "close", daemon: "close", args: map[string]any{}, response: map[string]any{"closed": true}, wantFields: []string{`"closed": true`}},
+		{name: "get", command: "get", daemon: "get", args: map[string]any{"field": "title"}, response: map[string]any{"field": "title", "value": "Example Domain"}, wantFields: []string{`"field": "title"`, `"value": "Example Domain"`}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := newTestMCPRuntime(tc.daemon)
+			rt.dispatch = func(ctx context.Context, s *daemon.Session, cfg daemon.Config, req protocol.Request) protocol.Response {
+				ok := true
+				if req.Action != tc.daemon {
+					t.Fatalf("unexpected action %q", req.Action)
+				}
+				var params map[string]any
+				if err := json.Unmarshal(req.Params, &params); err != nil {
+					t.Fatalf("decode params: %v", err)
+				}
+				for key, want := range tc.args {
+					if params[key] != want {
+						t.Fatalf("unexpected %s: got %#v want %#v", key, params[key], want)
+					}
+				}
+				data, _ := json.Marshal(tc.response)
+				return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}
+			}
+
+			out, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{"command": tc.command, "args": tc.args})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			text := mustMCPTextResult(t, out)
+			for _, want := range tc.wantFields {
+				if !strings.Contains(text, want) {
+					t.Fatalf("expected %q in output %s", want, text)
+				}
+			}
+		})
+	}
+}
+
+func TestRunMCPAgentRunToolSessionCommandReturnsDaemonErrors(t *testing.T) {
+	rt := newTestMCPRuntime("use")
+	rt.dispatch = func(ctx context.Context, s *daemon.Session, cfg daemon.Config, req protocol.Request) protocol.Response {
+		return protocol.Response{Version: protocol.Version, ID: req.ID, Error: "use: target_id or index required"}
+	}
+	out, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{
+		"command": "use",
+		"args":    map[string]any{},
+	})
+	if err == nil || !strings.Contains(err.Error(), "target_id or index required") {
+		t.Fatalf("expected daemon validation error, got out=%#v err=%v", out, err)
+	}
+}
+
+func TestRunMCPAgentRunToolInteractionCommandReturnsDaemonErrors(t *testing.T) {
+	rt := newTestMCPRuntime("click", "mouse-move")
+	rt.dispatch = func(ctx context.Context, s *daemon.Session, cfg daemon.Config, req protocol.Request) protocol.Response {
+		switch req.Action {
+		case "mouse-move":
+			return protocol.Response{Version: protocol.Version, ID: req.ID, Error: "mouse-move: x and y required"}
+		default:
+			return daemon.DispatchRequest(ctx, s, cfg, req)
+		}
+	}
+	out, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{
+		"command": "click",
+		"args":    map[string]any{},
+	})
+	if err == nil || !strings.Contains(err.Error(), "target required") {
+		t.Fatalf("expected daemon validation error, got out=%#v err=%v", out, err)
+	}
+	out, err = runMCPAgentRunTool(context.Background(), rt, map[string]any{
+		"command": "mouse_move",
+		"args":    map[string]any{},
+	})
+	if err == nil || !strings.Contains(err.Error(), "x and y required") {
+		t.Fatalf("expected coordinate validation error, got out=%#v err=%v", out, err)
+	}
+}
 func TestRunMCPAgentRunToolRejectsBackendOverride(t *testing.T) {
 	rt := newTestMCPRuntime("open")
 	_, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{

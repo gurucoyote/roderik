@@ -44,6 +44,10 @@ func ParseCommand(args []string) (ParsedCommand, error) {
 		return ParsedCommand{Action: "bring-to-front"}, nil
 	case "click":
 		return parseTarget(args[0], args[1:])
+	case "mouse-move":
+		return parseMouseMove(args[1:])
+	case "mouse-click":
+		return parseMouseClick(args[1:])
 	case "fill", "type":
 		return parseTargetText(args[0], args[1:])
 	case "press":
@@ -163,6 +167,50 @@ func parseTargetText(action string, args []string) (ParsedCommand, error) {
 		return ParsedCommand{}, fmt.Errorf("%s requires target and text", action)
 	}
 	return ParsedCommand{Action: action, Params: map[string]any{"target": args[0], "text": strings.Join(args[1:], " ")}}, nil
+}
+
+func parseMouseMove(args []string) (ParsedCommand, error) {
+	if len(args) < 2 {
+		return ParsedCommand{}, fmt.Errorf("mouse-move requires x and y")
+	}
+	x, err := strconv.ParseFloat(strings.TrimSpace(args[0]), 64)
+	if err != nil {
+		return ParsedCommand{}, fmt.Errorf("mouse-move: invalid x %q", args[0])
+	}
+	y, err := strconv.ParseFloat(strings.TrimSpace(args[1]), 64)
+	if err != nil {
+		return ParsedCommand{}, fmt.Errorf("mouse-move: invalid y %q", args[1])
+	}
+	return ParsedCommand{Action: "mouse-move", Params: map[string]any{"x": x, "y": y}}, nil
+}
+
+func parseMouseClick(args []string) (ParsedCommand, error) {
+	if len(args) < 2 {
+		return ParsedCommand{}, fmt.Errorf("mouse-click requires x and y")
+	}
+	x, err := strconv.ParseFloat(strings.TrimSpace(args[0]), 64)
+	if err != nil {
+		return ParsedCommand{}, fmt.Errorf("mouse-click: invalid x %q", args[0])
+	}
+	y, err := strconv.ParseFloat(strings.TrimSpace(args[1]), 64)
+	if err != nil {
+		return ParsedCommand{}, fmt.Errorf("mouse-click: invalid y %q", args[1])
+	}
+	params := map[string]any{"x": x, "y": y}
+	if len(args) > 2 {
+		button := strings.TrimSpace(args[2])
+		if button != "" {
+			params["button"] = button
+		}
+	}
+	if len(args) > 3 {
+		count, err := strconv.Atoi(strings.TrimSpace(args[3]))
+		if err != nil {
+			return ParsedCommand{}, fmt.Errorf("mouse-click: invalid count %q", args[3])
+		}
+		params["count"] = count
+	}
+	return ParsedCommand{Action: "mouse-click", Params: params}, nil
 }
 
 func parseSelect(args []string) (ParsedCommand, error) {
