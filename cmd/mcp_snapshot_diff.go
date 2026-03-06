@@ -49,15 +49,14 @@ func runMCPSnapshotDiffTool(ctx context.Context, runtime *mcpDaemonRuntime, args
 		}
 		hasPrevious = true
 	} else {
-		backend, backendErr := resolveBackendFromArgs(args, mcpBackendHeadless)
-		if backendErr != nil {
-			return "", fmt.Errorf("snapshot_diff: %w", backendErr)
-		}
 		if runtime == nil {
 			return "", fmt.Errorf("snapshot_diff: daemon runtime unavailable")
 		}
+		if err := rejectMCPRoutingOverride(args); err != nil {
+			return "", fmt.Errorf("snapshot_diff: %w", err)
+		}
 		rawSnapshotArgs := stripSnapshotDiffControlParams(args)
-		payload, callErr := runMCPDaemonAction(ctx, runtime, "snapshot", rawSnapshotArgs, mcpBackendHeadless)
+		payload, callErr := runMCPDaemonAction(ctx, runtime, "snapshot", rawSnapshotArgs)
 		if callErr != nil {
 			return "", callErr
 		}
@@ -65,8 +64,8 @@ func runMCPSnapshotDiffTool(ctx context.Context, runtime *mcpDaemonRuntime, args
 		if err != nil {
 			return "", fmt.Errorf("snapshot_diff: parse current snapshot: %w", err)
 		}
-		fromState, hasPrevious = runtime.lastSnapshot(backend)
-		runtime.setLastSnapshot(backend, toState)
+		fromState, hasPrevious = runtime.lastSnapshot()
+		runtime.setLastSnapshot(toState)
 	}
 
 	payload := buildSnapshotDiffPayload(mode, hasPrevious, fromState, toState, opts.MaxItems)

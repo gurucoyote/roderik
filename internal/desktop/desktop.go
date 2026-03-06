@@ -584,23 +584,24 @@ func pickBestTargetPage(browser *rod.Browser) (*rod.Page, error) {
 	if err != nil {
 		return nil, err
 	}
-	var best *proto.TargetTargetInfo
-	bestScore := -1
+	var bestUser *proto.TargetTargetInfo
+	bestUserScore := -1
+	var bestAny *proto.TargetTargetInfo
+	bestAnyScore := -1
 	for _, info := range res.TargetInfos {
-		score := 0
-		if info.Attached {
-			score += 2
+		score := scoreTargetInfo(info)
+		if score > bestAnyScore {
+			bestAnyScore = score
+			bestAny = info
 		}
-		if info.URL != "" {
-			score++
+		if isUserFacingURL(info.URL) && score > bestUserScore {
+			bestUserScore = score
+			bestUser = info
 		}
-		if isUserFacingURL(info.URL) {
-			score += 3
-		}
-		if score > bestScore {
-			bestScore = score
-			best = info
-		}
+	}
+	best := bestUser
+	if best == nil {
+		best = bestAny
 	}
 	if best == nil || best.TargetID == "" {
 		return nil, nil
@@ -614,15 +615,52 @@ func isUserFacingURL(url string) bool {
 	}
 	for _, prefix := range []string{
 		"chrome://",
+		"chrome-extension://",
+		"chrome-search://",
+		"chrome-untrusted://",
 		"about:",
 		"devtools://",
 		"edge://",
+		"extension://",
 	} {
 		if strings.HasPrefix(url, prefix) {
 			return false
 		}
 	}
 	return true
+}
+
+func isEmptyTabURL(url string) bool {
+	value := strings.TrimSpace(strings.ToLower(url))
+	return value == "about:blank" || strings.HasPrefix(value, "chrome://newtab/")
+}
+
+func scoreTargetInfo(info *proto.TargetTargetInfo) int {
+	if info == nil {
+		return -1
+	}
+	score := 0
+	if info.Attached {
+		score++
+	}
+	if strings.TrimSpace(info.Title) != "" {
+		score++
+	}
+	if info.URL != "" {
+		score++
+	}
+	if isUserFacingURL(info.URL) {
+		score += 4
+		if strings.HasPrefix(info.URL, "http://") || strings.HasPrefix(info.URL, "https://") {
+			score += 2
+		} else if strings.HasPrefix(info.URL, "file://") {
+			score++
+		}
+	}
+	if isEmptyTabURL(info.URL) {
+		score--
+	}
+	return score
 }
 
 func FindChromeOnWindows() (string, error) {

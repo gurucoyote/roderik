@@ -973,7 +973,7 @@ Top-level commands like duck/yttrans/screenshot/pdf remain available for direct 
   roderik mcp`,
 	Args: cobra.ArbitraryArgs,
 	PersistentPreRun: func(cmd *cobra.Command, args []string) {
-		if cmd.Name() == "agent-daemon" || cmd.Name() == "agent-client" {
+		if cmd.Name() == "agent-daemon" || cmd.Name() == "agent-client" || cmd.Name() == "mcp-headless" || cmd.Name() == "mcp-desktop" {
 			return
 		}
 		args = extractTargetFromProfileFlag(cmd, args)
@@ -992,7 +992,7 @@ Top-level commands like duck/yttrans/screenshot/pdf remain available for direct 
 			}
 
 			mode := initModeCLI
-			if cmd.Name() == "mcp" {
+			if cmd.Name() == "mcp" || cmd.Name() == "mcp-headless" || cmd.Name() == "mcp-desktop" {
 				mode = initModeMCP
 			}
 			if err := initDesktopProfile(mode, logFn); err != nil {
@@ -1012,7 +1012,7 @@ Top-level commands like duck/yttrans/screenshot/pdf remain available for direct 
 		}
 
 		mode := initModeCLI
-		if cmd.Name() == "mcp" {
+		if cmd.Name() == "mcp" || cmd.Name() == "mcp-headless" || cmd.Name() == "mcp-desktop" {
 			mode = initModeMCP
 		}
 		if err := ensureBrowserForMode(mode, nil); err != nil {

@@ -31,10 +31,10 @@ func runMCPAgentRunTool(ctx context.Context, runtime *mcpDaemonRuntime, input ma
 	}
 
 	if backend := strings.TrimSpace(stringArgFromAny(input["backend"])); backend != "" {
-		if existing := strings.TrimSpace(stringArgFromAny(args["backend"])); existing != "" && existing != backend {
-			return nil, fmt.Errorf("agent_run: backend mismatch between top-level and args")
-		}
-		args["backend"] = backend
+		return nil, fmt.Errorf("agent_run: backend override is not supported in single-backend MCP server")
+	}
+	if err := rejectMCPRoutingOverride(args); err != nil {
+		return nil, fmt.Errorf("agent_run: %w", err)
 	}
 
 	switch command {

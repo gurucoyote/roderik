@@ -3,14 +3,36 @@
 These playbooks assume the current MCP command-bus model:
 
 - Discover capabilities with `agent_help`
-- Execute with `agent_run` (`command` + optional `args`/`backend`)
-- Use `backend:"desktop"` for headed Windows Chrome, `backend:"headless"` for Linux headless sessions
+- Execute with `agent_run` (`command` + optional `args`)
+- Pick server by startup command:
+  - `roderik mcp-headless` for Linux headless automation
+  - `roderik.exe mcp-desktop` for Windows headed desktop co-working
 - `duck` / `yttrans` are client-only and do not require browser daemon routing
+- Browser-coupled commands run on the server's fixed backend; backend/session override args are rejected.
+
+## Desktop Co-Working (Dropbox Upload)
+- Goal: operator logs in manually, then agent continues in that same desktop Chrome profile/session.
+- Start Windows desktop MCP (`roderik.exe mcp-desktop`) and keep a single host/client attached.
+- First browser command:
+  - `agent_run` with `{"command":"open","args":{"url":"https://www.dropbox.com/home"}}`
+- Confirm before login handoff:
+  - `agent_run` with `{"command":"get","args":{"field":"url"}}`
+  - `agent_run` with `{"command":"snapshot"}`
+- Operator performs interactive login (including 2FA/captcha) in that visible Chrome window.
+- Agent resumes with desktop backend only:
+ - Agent resumes with the same desktop MCP server:
+  - locate upload button via `snapshot`/refs
+  - click upload UI
+  - select target flow (upload file/upload folder)
+  - complete post-upload verification (filename present in page, success toast, or updated listing)
+- Guardrails:
+  - Keep one desktop MCP server/session stable through the entire run.
+  - Do not mix headless and desktop MCP servers in the same task unless you explicitly need both contexts.
 
 ## Messenger DOM Walk
-- Load Facebook with `agent_run` and `{"command":"load_url","args":{"url":"https://www.facebook.com/messages"},"backend":"desktop"}` and have the operator open the target conversation.
-- Verify the iframe/content is reachable by running `agent_run` with `{"command":"snapshot","backend":"desktop"}` and checking for timestamp headers such as “Today at 3:24 PM”.
-- Use `agent_run` with `{"command":"run_js","args":{"script":"..."}, "backend":"desktop"}` to scan `div[role="row"]` elements:
+- Load Facebook with `agent_run` and `{"command":"load_url","args":{"url":"https://www.facebook.com/messages"}}` and have the operator open the target conversation.
+- Verify the iframe/content is reachable by running `agent_run` with `{"command":"snapshot"}` and checking for timestamp headers such as “Today at 3:24 PM”.
+- Use `agent_run` with `{"command":"run_js","args":{"script":"..."}}` to scan `div[role="row"]` elements:
   - Rows containing an `h4` are timestamp separators; cache their text for the messages that follow.
   - For other rows, read the sender from the first direct `span`, collect any message bodies from `div[dir="auto"]` spans, and detect audio clips by matching `row.innerText` against a `\d+:\d{2}` duration or by checking for audio controls.
   - Return an array of entries shaped like `{sender, timestamp, text?, audioDuration?}` and slice/filter as needed before presenting to the user.
@@ -18,7 +40,7 @@ These playbooks assume the current MCP command-bus model:
 - When the DOM layout is unclear, capture `row.outerHTML` with `run_js` to inspect structure before refining selectors.
 
 ## Messenger Voice Message Capture
-- Before playback, make sure network logging is on via `agent_run` with `{"command":"network_set_logging","args":{"enabled":true},"backend":"desktop"}` (or CLI `roderik netlog enable`).
+- Before playback, make sure network logging is on via `agent_run` with `{"command":"network_set_logging","args":{"enabled":true}}` (or CLI `roderik netlog enable`).
 - Run the Messenger DOM walk (`run_js`) to locate target voice rows and note `{sender, timestamp, audioDuration}`.
 - Trigger Messenger to stream the clip (e.g., press the play button). The first fetch usually arrives as a `Media` resource with an `audio/*` MIME type; if it was cached earlier, replaying forces Chrome to re-request it and emit a fresh log entry.
 - List matching requests with `agent_run` + `network_list` — typical filter payload: `{"type":["Media"],"mime":["audio"],"tail":true,"limit":20}`. Verify `response_timestamp` and duration align with DOM metadata.

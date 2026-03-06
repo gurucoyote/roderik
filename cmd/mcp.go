@@ -16,7 +16,6 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 	"github.com/spf13/cobra"
-	"roderik/internal/agent/protocol"
 	aitools "roderik/internal/ai/tools"
 	"roderik/internal/appdirs"
 )
@@ -53,7 +52,7 @@ type HTMLArgs struct{}
 // mcpCmd is the cobra subcommand which will start our MCP server.
 var mcpCmd = &cobra.Command{
 	Use:   "mcp",
-	Short: "Run Roderik in MCP‐server mode over stdio",
+	Short: "Run Roderik headless MCP server over stdio",
 	Long: `Run the Roderik MCP server as a thin wrapper over the agent client/daemon workflow.
 
 Default surface is command-bus based:
@@ -67,16 +66,38 @@ Client-only commands (duck, yttrans) do not require a browser session.`,
 
   # Legacy MCP tool surface can be re-enabled explicitly (for compatibility)
   RODERIK_MCP_ENABLE_LEGACY_TOOLS=1 roderik mcp`,
-	Run: runMCP,
+	Run: runMCPHeadless,
+}
+
+var mcpHeadlessCmd = &cobra.Command{
+	Use:   "mcp-headless",
+	Short: "Run dedicated headless MCP server over stdio",
+	Long:  "Run the dedicated headless MCP server as an in-process daemon runtime over stdio.",
+	Run:   runMCPHeadless,
+}
+
+var mcpDesktopCmd = &cobra.Command{
+	Use:   "mcp-desktop",
+	Short: "Run dedicated desktop MCP server over stdio",
+	Long:  "Run the dedicated desktop MCP server as an in-process daemon runtime over stdio.",
+	Run:   runMCPDesktop,
 }
 
 func init() {
 	RootCmd.AddCommand(mcpCmd)
+	RootCmd.AddCommand(mcpHeadlessCmd)
+	RootCmd.AddCommand(mcpDesktopCmd)
 	mcpCmd.Flags().StringVar(&mcpLogPath, "log", defaultMCPLogPath(), "path to the MCP debug log file")
+	mcpHeadlessCmd.Flags().StringVar(&mcpLogPath, "log", defaultMCPLogPath(), "path to the MCP debug log file")
+	mcpDesktopCmd.Flags().StringVar(&mcpLogPath, "log", defaultMCPLogPath(), "path to the MCP debug log file")
 
 	// ensure cobra’s own help/errors go to stderr
 	mcpCmd.SetOut(os.Stderr)
 	mcpCmd.SetErr(os.Stderr)
+	mcpHeadlessCmd.SetOut(os.Stderr)
+	mcpHeadlessCmd.SetErr(os.Stderr)
+	mcpDesktopCmd.SetOut(os.Stderr)
+	mcpDesktopCmd.SetErr(os.Stderr)
 }
 
 type ToolSpec struct {
@@ -115,7 +136,15 @@ func mcpLegacyToolsEnabled() bool {
 	}
 }
 
-func runMCP(cmd *cobra.Command, args []string) {
+func runMCPHeadless(cmd *cobra.Command, args []string) {
+	runMCPWithMode(mcpRuntimeHeadless)
+}
+
+func runMCPDesktop(cmd *cobra.Command, args []string) {
+	runMCPWithMode(mcpRuntimeDesktop)
+}
+
+func runMCPWithMode(mode mcpRuntimeMode) {
 	log.SetOutput(os.Stderr)
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	log.Printf("[MCP] starting server name=%q version=%q", "roderik", "1.0.0")
@@ -137,7 +166,7 @@ func runMCP(cmd *cobra.Command, args []string) {
 		"1.0.0",
 		server.WithToolCapabilities(true),
 	)
-	daemonRuntime := newMCPDaemonRuntime()
+	daemonRuntime := newMCPDaemonRuntime(mode)
 	var shutdownOnce sync.Once
 
 	if !mcpLegacyToolsEnabled() {
@@ -195,7 +224,6 @@ func runMCP(cmd *cobra.Command, args []string) {
 			mcp.WithDescription("Execute one registry-defined agent command via the MCP agent workflow."),
 			mcp.WithString("command", mcp.Required(), mcp.Description("command name as listed by agent_help")),
 			mcp.WithObject("args", mcp.Description("optional command argument object")),
-			mcp.WithString("backend", mcp.Description("optional backend override for browser-coupled commands"), mcp.Enum("headless", "desktop")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			log.Printf("[MCP] TOOL agent_run CALLED args=%#v", req.Params.Arguments)
@@ -733,7 +761,6 @@ func registerMCPCommandBusTools(s *server.MCPServer, daemonRuntime *mcpDaemonRun
 			mcp.WithDescription("Execute one registry-defined agent command via the MCP agent workflow."),
 			mcp.WithString("command", mcp.Required(), mcp.Description("command name as listed by agent_help")),
 			mcp.WithObject("args", mcp.Description("optional command argument object")),
-			mcp.WithString("backend", mcp.Description("optional backend override for browser-coupled commands"), mcp.Enum("headless", "desktop")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			log.Printf("[MCP] TOOL agent_run CALLED args=%#v", req.Params.Arguments)
@@ -748,8 +775,8 @@ func registerMCPShutdownTool(s *server.MCPServer, daemonRuntime *mcpDaemonRuntim
 		func(ctx context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			shutdownOnce.Do(func() {
 				go func() {
-					if err := daemonRuntime.shutdownOpenedSessions(ctx); err != nil {
-						log.Printf("[MCP] managed daemon shutdown warning: %v", err)
+					if err := daemonRuntime.shutdown(ctx); err != nil {
+						log.Printf("[MCP] runtime shutdown warning: %v", err)
 					}
 					time.Sleep(200 * time.Millisecond) // allow stdio response to flush
 					log.Printf("[MCP] shutdown requested – exiting")
@@ -857,7 +884,7 @@ func stringArgFromAny(value any) string {
 }
 
 func runMCPNetworkListTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (string, error) {
-	payload, err := runMCPDaemonAction(ctx, runtime, "network-list", args, mcpBackendHeadless)
+	payload, err := runMCPDaemonAction(ctx, runtime, "network-list", args)
 	if err != nil {
 		return "", err
 	}
@@ -869,7 +896,7 @@ func runMCPNetworkListTool(ctx context.Context, runtime *mcpDaemonRuntime, args 
 }
 
 func runMCPSnapshotTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (string, error) {
-	payload, err := runMCPDaemonAction(ctx, runtime, "snapshot", args, mcpBackendHeadless)
+	payload, err := runMCPDaemonAction(ctx, runtime, "snapshot", args)
 	if err != nil {
 		return "", err
 	}
@@ -881,7 +908,7 @@ func runMCPSnapshotTool(ctx context.Context, runtime *mcpDaemonRuntime, args map
 }
 
 func runMCPLoadURLTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (string, error) {
-	payload, err := runMCPDaemonAction(ctx, runtime, "open", args, mcpBackendHeadless)
+	payload, err := runMCPDaemonAction(ctx, runtime, "open", args)
 	if err != nil {
 		return "", err
 	}
@@ -898,11 +925,11 @@ func runMCPGetHTMLTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[
 		if _, err := runMCPDaemonAction(ctx, runtime, "open", map[string]any{
 			"url":     openURL,
 			"backend": args["backend"],
-		}, mcpBackendHeadless); err != nil {
+		}); err != nil {
 			return "", err
 		}
 	}
-	payload, err := runMCPDaemonAction(ctx, runtime, "content", args, mcpBackendHeadless)
+	payload, err := runMCPDaemonAction(ctx, runtime, "content", args)
 	if err != nil {
 		return "", err
 	}
@@ -916,11 +943,11 @@ func runMCPCaptureMarkdownTool(ctx context.Context, runtime *mcpDaemonRuntime, a
 		if _, err := runMCPDaemonAction(ctx, runtime, "open", map[string]any{
 			"url":     openURL,
 			"backend": args["backend"],
-		}, mcpBackendHeadless); err != nil {
+		}); err != nil {
 			return "", err
 		}
 	}
-	payload, err := runMCPDaemonAction(ctx, runtime, "capture-markdown", args, mcpBackendHeadless)
+	payload, err := runMCPDaemonAction(ctx, runtime, "capture-markdown", args)
 	if err != nil {
 		return "", err
 	}
@@ -933,11 +960,11 @@ func runMCPCaptureScreenshotTool(ctx context.Context, runtime *mcpDaemonRuntime,
 		if _, err := runMCPDaemonAction(ctx, runtime, "open", map[string]any{
 			"url":     openURL,
 			"backend": args["backend"],
-		}, mcpBackendHeadless); err != nil {
+		}); err != nil {
 			return nil, err
 		}
 	}
-	payload, err := runMCPDaemonAction(ctx, runtime, "capture-screenshot", args, mcpBackendHeadless)
+	payload, err := runMCPDaemonAction(ctx, runtime, "capture-screenshot", args)
 	if err != nil {
 		return nil, err
 	}
@@ -954,11 +981,11 @@ func runMCPCapturePDFTool(ctx context.Context, runtime *mcpDaemonRuntime, args m
 		if _, err := runMCPDaemonAction(ctx, runtime, "open", map[string]any{
 			"url":     openURL,
 			"backend": args["backend"],
-		}, mcpBackendHeadless); err != nil {
+		}); err != nil {
 			return nil, err
 		}
 	}
-	payload, err := runMCPDaemonAction(ctx, runtime, "capture-pdf", args, mcpBackendHeadless)
+	payload, err := runMCPDaemonAction(ctx, runtime, "capture-pdf", args)
 	if err != nil {
 		return nil, err
 	}
@@ -996,7 +1023,7 @@ func decodeCaptureResultPayload(action string, payload map[string]any) (aitools.
 }
 
 func runMCPRunJSTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (string, error) {
-	payload, err := runMCPDaemonAction(ctx, runtime, "evaluate", args, mcpBackendHeadless)
+	payload, err := runMCPDaemonAction(ctx, runtime, "evaluate", args)
 	if err != nil {
 		showErrors, _ := toBoolAny(args["showErrors"])
 		if showErrors {
@@ -1017,7 +1044,7 @@ func runMCPRunJSTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[st
 }
 
 func runMCPNetworkSetLoggingTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (string, error) {
-	payload, err := runMCPDaemonAction(ctx, runtime, "network-set-logging", args, mcpBackendHeadless)
+	payload, err := runMCPDaemonAction(ctx, runtime, "network-set-logging", args)
 	if err != nil {
 		return "", err
 	}
@@ -1030,7 +1057,7 @@ func runMCPNetworkSetLoggingTool(ctx context.Context, runtime *mcpDaemonRuntime,
 }
 
 func runMCPNetworkSaveTool(ctx context.Context, runtime *mcpDaemonRuntime, args map[string]any) (*mcp.CallToolResult, error) {
-	payload, err := runMCPDaemonAction(ctx, runtime, "network-save", args, mcpBackendHeadless)
+	payload, err := runMCPDaemonAction(ctx, runtime, "network-save", args)
 	if err != nil {
 		return nil, err
 	}
@@ -1063,89 +1090,17 @@ func runMCPDaemonAction(
 	runtime *mcpDaemonRuntime,
 	action string,
 	args map[string]any,
-	defaultBackend mcpBackend,
 ) (map[string]any, error) {
 	if runtime == nil {
 		return nil, fmt.Errorf("%s: daemon runtime unavailable", action)
 	}
-	backend, err := resolveBackendFromArgs(args, defaultBackend)
-	if err != nil {
+	if err := rejectMCPRoutingOverride(args); err != nil {
 		return nil, fmt.Errorf("%s: %w", action, err)
 	}
-	if err := runtime.ensureBackendSession(ctx, backend); err != nil {
-		return nil, fmt.Errorf("%s: ensure backend %s: %w", action, backend, err)
+	if !runtime.actionSupported(action) {
+		return nil, fmt.Errorf("%s: action is not supported by MCP runtime", action)
 	}
-	if !runtime.actionSupported(backend, action) {
-		return nil, fmt.Errorf("%s: daemon backend %s does not advertise action support (stale daemon; restart required)", action, backend)
-	}
-	cfg, err := runtime.backendConfig(backend)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", action, err)
-	}
-
-	params := stripBackendRoutingParams(args)
-	rawParams, err := json.Marshal(params)
-	if err != nil {
-		return nil, fmt.Errorf("%s: encode params: %w", action, err)
-	}
-	req := protocol.Request{
-		Version: protocol.Version,
-		ID:      fmt.Sprintf("mcp-%s-%d", action, time.Now().UnixNano()),
-		Action:  action,
-		Params:  rawParams,
-	}
-	resp, err := runtime.send(ctx, cfg, req)
-	if err != nil {
-		return nil, fmt.Errorf("%s: send failed: %w", action, err)
-	}
-	if resp.Success == nil || !*resp.Success {
-		msg := strings.TrimSpace(resp.Error)
-		if msg == "" {
-			msg = "daemon request failed"
-		}
-		return nil, fmt.Errorf("%s: %s", action, msg)
-	}
-	if len(resp.Data) == 0 {
-		return map[string]any{}, nil
-	}
-	var payload map[string]any
-	if err := json.Unmarshal(resp.Data, &payload); err != nil {
-		return nil, fmt.Errorf("%s: decode response: %w", action, err)
-	}
-	return payload, nil
-}
-
-func resolveBackendFromArgs(args map[string]any, defaultBackend mcpBackend) (mcpBackend, error) {
-	if args == nil {
-		return defaultBackend, nil
-	}
-	if session := strings.TrimSpace(stringArgFromAny(args["session"])); session != "" {
-		return "", fmt.Errorf("session override is not supported; use backend override")
-	}
-	backend := strings.ToLower(strings.TrimSpace(stringArgFromAny(args["backend"])))
-	if backend == "" {
-		return defaultBackend, nil
-	}
-	switch mcpBackend(backend) {
-	case mcpBackendHeadless, mcpBackendDesktop:
-		return mcpBackend(backend), nil
-	default:
-		return "", fmt.Errorf("unsupported backend %q", backend)
-	}
-}
-
-func stripBackendRoutingParams(args map[string]any) map[string]any {
-	if args == nil {
-		return map[string]any{}
-	}
-	out := make(map[string]any, len(args))
-	for key, value := range args {
-		if key == "backend" || key == "session" {
-			continue
-		}
-		out[key] = value
-	}
-	return out
+	return runtime.runAction(ctx, action, args)
 }
 
 func toBoolAny(value any) (bool, bool) {

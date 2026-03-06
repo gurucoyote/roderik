@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -22,9 +23,21 @@ var wslRuntimeDetector = isWSLRuntime
 const (
 	defaultDelegatedPreflightTimeout = 12 * time.Second
 	defaultDelegatedTeardownTimeout  = 20 * time.Second
+	delegatedDesktopEnvGuard         = "RODERIK_DESKTOP_DELEGATED_ONCE"
 )
 
 func shouldDelegateDesktopToWindows() bool {
+	if self, err := os.Executable(); err == nil {
+		if strings.HasSuffix(strings.ToLower(strings.TrimSpace(self)), ".exe") {
+			return false
+		}
+	}
+	if strings.TrimSpace(os.Getenv(delegatedDesktopEnvGuard)) != "" {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return false
+	}
 	if strings.TrimSpace(os.Getenv("RODERIK_DESKTOP_NO_WINDOWS_DELEGATE")) != "" {
 		return false
 	}
@@ -42,6 +55,7 @@ func delegateToWindowsRoderikWithContext(ctx context.Context, args []string) err
 	}
 	fmt.Fprintf(os.Stderr, "[desktop] WSL delegation enabled; running Windows binary: %s\n", exePath)
 	cmd := exec.CommandContext(ctx, exePath, args...)
+	cmd.Env = append(os.Environ(), delegatedDesktopEnvGuard+"=1")
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -88,6 +102,7 @@ func preflightDelegatedAgentClient(
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exePath, args...)
+	cmd.Env = append(os.Environ(), delegatedDesktopEnvGuard+"=1")
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

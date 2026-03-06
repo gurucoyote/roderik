@@ -5,18 +5,16 @@ import (
 	"encoding/json"
 	"testing"
 
-	"roderik/internal/agent/client"
+	"roderik/internal/agent/daemon"
 	"roderik/internal/agent/protocol"
 )
 
 func TestRunMCPLoadURLToolDispatchesOpen(t *testing.T) {
-	rt := newMCPDaemonRuntime()
-	rt.reachable = func(session string) bool { return false }
-	rt.send = func(ctx context.Context, cfg client.Config, req protocol.Request) (protocol.Response, error) {
+	rt := newMCPDaemonRuntime(mcpRuntimeHeadless)
+	rt.actions = map[string]struct{}{"open": {}}
+	rt.dispatch = func(ctx context.Context, s *daemon.Session, cfg daemon.Config, req protocol.Request) protocol.Response {
 		ok := true
 		switch req.Action {
-		case "ping":
-			return testPingResponse(t, req.ID, "open"), nil
 		case "open":
 			var params map[string]any
 			_ = json.Unmarshal(req.Params, &params)
@@ -24,10 +22,10 @@ func TestRunMCPLoadURLToolDispatchesOpen(t *testing.T) {
 				t.Fatalf("unexpected open params %#v", params)
 			}
 			data, _ := json.Marshal(map[string]any{"url": "https://example.com"})
-			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}, nil
+			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}
 		default:
 			t.Fatalf("unexpected action %q", req.Action)
-			return protocol.Response{}, nil
+			return protocol.Response{}
 		}
 	}
 
@@ -41,23 +39,21 @@ func TestRunMCPLoadURLToolDispatchesOpen(t *testing.T) {
 }
 
 func TestRunMCPGetHTMLToolWithURLDispatchesOpenThenContent(t *testing.T) {
-	rt := newMCPDaemonRuntime()
-	rt.reachable = func(session string) bool { return false }
+	rt := newMCPDaemonRuntime(mcpRuntimeHeadless)
+	rt.actions = map[string]struct{}{"open": {}, "content": {}}
 	actions := []string{}
-	rt.send = func(ctx context.Context, cfg client.Config, req protocol.Request) (protocol.Response, error) {
+	rt.dispatch = func(ctx context.Context, s *daemon.Session, cfg daemon.Config, req protocol.Request) protocol.Response {
 		ok := true
 		actions = append(actions, req.Action)
 		switch req.Action {
-		case "ping":
-			return testPingResponse(t, req.ID, "open", "content"), nil
 		case "open":
-			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok}, nil
+			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok}
 		case "content":
 			data, _ := json.Marshal(map[string]any{"html": "<html></html>"})
-			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}, nil
+			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}
 		default:
 			t.Fatalf("unexpected action %q", req.Action)
-			return protocol.Response{}, nil
+			return protocol.Response{}
 		}
 	}
 
@@ -68,19 +64,17 @@ func TestRunMCPGetHTMLToolWithURLDispatchesOpenThenContent(t *testing.T) {
 	if out != "<html></html>" {
 		t.Fatalf("unexpected html %q", out)
 	}
-	if len(actions) < 4 || actions[1] != "open" || actions[2] != "ping" || actions[3] != "content" {
+	if len(actions) != 2 || actions[0] != "open" || actions[1] != "content" {
 		t.Fatalf("unexpected action sequence %#v", actions)
 	}
 }
 
 func TestRunMCPRunJSToolDispatchesEvaluate(t *testing.T) {
-	rt := newMCPDaemonRuntime()
-	rt.reachable = func(session string) bool { return false }
-	rt.send = func(ctx context.Context, cfg client.Config, req protocol.Request) (protocol.Response, error) {
+	rt := newMCPDaemonRuntime(mcpRuntimeHeadless)
+	rt.actions = map[string]struct{}{"evaluate": {}}
+	rt.dispatch = func(ctx context.Context, s *daemon.Session, cfg daemon.Config, req protocol.Request) protocol.Response {
 		ok := true
 		switch req.Action {
-		case "ping":
-			return testPingResponse(t, req.ID, "evaluate"), nil
 		case "evaluate":
 			var params map[string]any
 			_ = json.Unmarshal(req.Params, &params)
@@ -88,10 +82,10 @@ func TestRunMCPRunJSToolDispatchesEvaluate(t *testing.T) {
 				t.Fatalf("unexpected evaluate params %#v", params)
 			}
 			data, _ := json.Marshal(map[string]any{"result": map[string]any{"ok": true}})
-			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}, nil
+			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}
 		default:
 			t.Fatalf("unexpected action %q", req.Action)
-			return protocol.Response{}, nil
+			return protocol.Response{}
 		}
 	}
 

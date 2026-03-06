@@ -34,10 +34,10 @@ This page collects recurring MCP issues for the current `roderik` MCP command-bu
 
 ## Backend Routing Confusion (Headless vs Desktop)
 
-- **Symptom:** Calls succeed but target the wrong browser context.
-- **Why it happens:** Browser-coupled MCP commands default to a backend unless explicitly overridden.
-- **Resolution:** Pass `backend` explicitly in `agent_run` calls (`"headless"` or `"desktop"`).
-- **Takeaway:** For deterministic runs and debugging, include `backend` on all browser-coupled calls.
+- **Symptom:** Calls fail with backend/session override errors.
+- **Why it happens:** MCP is now single-backend per server process (`mcp-headless` or `mcp-desktop`), so routing overrides are rejected.
+- **Resolution:** Start the correct MCP server for your target context and remove `backend`/`session` override args from `agent_run` payloads.
+- **Takeaway:** Backend selection is a startup choice now, not a per-call argument.
 
 ## Markdown Heading Regression Test
 

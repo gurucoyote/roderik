@@ -1,6 +1,6 @@
 # MCP → Agent Client/Daemon Parity Matrix (2026-03-04)
 
-This document defines migration decisions for moving `roderik mcp` to a thin wrapper over the new `agent-client` / `agent-daemon` architecture.
+This document defines migration decisions for moving MCP to a thin wrapper over the new daemon-runtime architecture.
 
 ## Decision Summary
 
@@ -8,9 +8,11 @@ This document defines migration decisions for moving `roderik mcp` to a thin wra
 - Network tooling (`network_list`, `network_save`, `network_set_logging`) is required and must migrate to first-class new-architecture commands.
 - DOM navigation helpers are explicitly **not required** in the new world and should not block MCP thin-wrapper cutover.
 - MCP `shutdown` must stop only daemon sessions started by that MCP process.
-- MCP wrapper should support both desktop and headless browser backends in one server process via dual daemon sessions.
-- Daemon lifecycle is lazy: start backend sessions on first request, including requests arriving later at runtime.
-- Browser-coupled tools should use deterministic default backend routing with optional explicit backend override; client-only tools must ignore/reject backend routing.
+- MCP is split into two dedicated server binaries/commands:
+  - `roderik mcp-headless` (Linux/headless)
+  - `roderik.exe mcp-desktop` (Windows/desktop)
+- Each MCP server owns a single in-process daemon runtime (no MCP client.Send/autospawn daemon hop).
+- Browser-coupled tools run on the server's fixed backend; backend/session overrides are rejected.
 
 ## Cutover-Critical Set (must land before `roderik-p21`)
 
@@ -64,5 +66,4 @@ Legend:
 ## Notes
 
 - MCP command-bus interface is now `agent_help` + `agent_run`; browser-coupled commands accept optional backend override (`headless` / `desktop`), client-only commands reject backend/session overrides.
-- `roderik-p21` owns thin-wrapper orchestration semantics (lazy daemon start, dual backend sessions, managed shutdown).
-- Session naming/routing convention for `roderik-p21`: canonical managed sessions should be stable (for example `mcp-headless` and `mcp-desktop`) so backend overrides resolve predictably.
+- `roderik-p21` owns thin-wrapper semantics for command-bus dispatch and managed shutdown in-process.

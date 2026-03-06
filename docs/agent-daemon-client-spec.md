@@ -186,6 +186,7 @@ Reuse:
 
 ## MCP Migration Reference
 - See `docs/mcp-agent-parity-matrix.md` for the current MCP→new-architecture parity decisions, cutover-critical subset, and owner tickets.
+- MCP server split: use dedicated single-backend servers (`mcp-headless` on Linux and `mcp-desktop` on Windows) with in-process daemon-runtime dispatch. MCP command-bus calls no longer route through `client.Send`/daemon autostart.
 
 ## Future Command Ideas
 - `select <sel|@ref> <value...>`

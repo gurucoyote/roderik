@@ -23,7 +23,7 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 			Command:         "load_url",
 			Summary:         "Navigate browser to URL",
 			Execution:       "daemon",
-			BackendOverride: true,
+			BackendOverride: false,
 			DaemonAction:    "open",
 			Params: map[string]any{
 				"url": map[string]any{"type": "string", "required": true},
@@ -36,7 +36,7 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 			Command:         "get_html",
 			Summary:         "Get current page HTML content",
 			Execution:       "daemon",
-			BackendOverride: true,
+			BackendOverride: false,
 			DaemonAction:    "content",
 			Params: map[string]any{
 				"url": map[string]any{"type": "string", "required": false},
@@ -50,7 +50,7 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 			Command:         "run_js",
 			Summary:         "Evaluate JavaScript in current page context",
 			Execution:       "daemon",
-			BackendOverride: true,
+			BackendOverride: false,
 			DaemonAction:    "evaluate",
 			Params: map[string]any{
 				"script":     map[string]any{"type": "string", "required": true},
@@ -64,7 +64,7 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 			Command:         "snapshot",
 			Summary:         "Capture ref-aware accessibility snapshot",
 			Execution:       "daemon",
-			BackendOverride: true,
+			BackendOverride: false,
 			DaemonAction:    "snapshot",
 			Params: map[string]any{
 				"interactive": map[string]any{"type": "boolean", "required": false},
@@ -82,7 +82,7 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 			Command:         "snapshot_diff",
 			Summary:         "Diff snapshot changes across steps",
 			Execution:       "daemon",
-			BackendOverride: true,
+			BackendOverride: false,
 			DaemonAction:    "snapshot",
 			Params: map[string]any{
 				"from":              map[string]any{"type": "object", "required": false},
@@ -102,7 +102,7 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 			Command:         "capture_markdown",
 			Summary:         "Capture page content as Markdown",
 			Execution:       "daemon",
-			BackendOverride: true,
+			BackendOverride: false,
 			DaemonAction:    "capture-markdown",
 			Params: map[string]any{
 				"url": map[string]any{"type": "string", "required": false},
@@ -116,7 +116,7 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 			Command:         "capture_screenshot",
 			Summary:         "Capture screenshot from current page",
 			Execution:       "daemon",
-			BackendOverride: true,
+			BackendOverride: false,
 			DaemonAction:    "capture-screenshot",
 			Params: map[string]any{
 				"url":       map[string]any{"type": "string", "required": false},
@@ -137,7 +137,7 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 			Command:         "capture_pdf",
 			Summary:         "Capture PDF from current page",
 			Execution:       "daemon",
-			BackendOverride: true,
+			BackendOverride: false,
 			DaemonAction:    "capture-pdf",
 			Params: map[string]any{
 				"url":                  map[string]any{"type": "string", "required": false},
@@ -166,7 +166,7 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 			Command:         "network_list",
 			Summary:         "List captured network entries with filters",
 			Execution:       "daemon",
-			BackendOverride: true,
+			BackendOverride: false,
 			DaemonAction:    "network-list",
 			Examples: []string{
 				`{"command":"network_list","args":{"type":["Media"],"mime":["audio"],"limit":20}}`,
@@ -176,7 +176,7 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 			Command:         "network_save",
 			Summary:         "Save or return body for captured network request",
 			Execution:       "daemon",
-			BackendOverride: true,
+			BackendOverride: false,
 			DaemonAction:    "network-save",
 			Params: map[string]any{
 				"request_id": map[string]any{"type": "string", "required": true},
@@ -189,7 +189,7 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 			Command:         "network_set_logging",
 			Summary:         "Enable, disable, or query network logging state",
 			Execution:       "daemon",
-			BackendOverride: true,
+			BackendOverride: false,
 			DaemonAction:    "network-set-logging",
 			Examples: []string{
 				`{"command":"network_set_logging","args":{"enabled":true}}`,

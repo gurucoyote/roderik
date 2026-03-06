@@ -397,7 +397,10 @@ func dispatch(ctx context.Context, line []byte, session *Session, cfg Config, se
 	if err != nil {
 		return errorResponse(bestEffortID(line), err)
 	}
+	return dispatchRequest(ctx, req, session, cfg, server)
+}
 
+func dispatchRequest(ctx context.Context, req protocol.Request, session *Session, cfg Config, server *Server) protocol.Response {
 	switch req.Action {
 	case "ping":
 		return successResponseWithRefs(req.ID, session, map[string]any{
@@ -459,6 +462,32 @@ func dispatch(ctx context.Context, line []byte, session *Session, cfg Config, se
 	default:
 		return errorResponse(req.ID, fmt.Errorf("unknown action %q", req.Action))
 	}
+}
+
+func DispatchRequest(ctx context.Context, session *Session, cfg Config, req protocol.Request) protocol.Response {
+	return withSessionOpLock(session, func() protocol.Response {
+		return dispatchRequest(ctx, req, session, cfg, nil)
+	})
+}
+
+// ResetPageBinding forces the next action to re-select an active page target.
+func ResetPageBinding(session *Session) {
+	if session == nil {
+		return
+	}
+	session.mu.Lock()
+	session.Page = nil
+	session.pageEventReady = false
+	session.pageEventID = pageIdentity{}
+	session.mu.Unlock()
+	clearRefs(session)
+}
+
+func SupportedActions() []string {
+	actions := daemonSupportedActions()
+	out := make([]string, len(actions))
+	copy(out, actions)
+	return out
 }
 
 func daemonSupportedActions() []string {
@@ -1449,25 +1478,25 @@ func bestTargetInfoFromBrowser(browser *rod.Browser) *proto.TargetTargetInfo {
 	if err != nil || len(targets) == 0 {
 		return nil
 	}
-	var best *proto.TargetTargetInfo
-	bestScore := -1
+	var bestUser *proto.TargetTargetInfo
+	bestUserScore := -1
+	var bestAny *proto.TargetTargetInfo
+	bestAnyScore := -1
 	for _, info := range targets {
-		score := 0
-		if info.Attached {
-			score += 2
+		score := scoreTarget(info)
+		if score > bestAnyScore {
+			bestAnyScore = score
+			bestAny = info
 		}
-		if info.URL != "" {
-			score++
-		}
-		if isUserFacingURL(info.URL) {
-			score += 3
-		}
-		if score > bestScore {
-			bestScore = score
-			best = info
+		if isUserFacingURL(info.URL) && score > bestUserScore {
+			bestUserScore = score
+			bestUser = info
 		}
 	}
-	return best
+	if bestUser != nil {
+		return bestUser
+	}
+	return bestAny
 }
 
 func isUserFacingURL(url string) bool {
@@ -1476,15 +1505,47 @@ func isUserFacingURL(url string) bool {
 	}
 	for _, prefix := range []string{
 		"chrome://",
+		"chrome-extension://",
+		"chrome-search://",
+		"chrome-untrusted://",
 		"about:",
 		"devtools://",
 		"edge://",
+		"extension://",
 	} {
 		if strings.HasPrefix(url, prefix) {
 			return false
 		}
 	}
 	return true
+}
+
+func scoreTarget(info *proto.TargetTargetInfo) int {
+	if info == nil {
+		return -1
+	}
+	score := 0
+	if info.Attached {
+		score++
+	}
+	if strings.TrimSpace(info.Title) != "" {
+		score++
+	}
+	if info.URL != "" {
+		score++
+	}
+	if isUserFacingURL(info.URL) {
+		score += 4
+		if strings.HasPrefix(info.URL, "http://") || strings.HasPrefix(info.URL, "https://") {
+			score += 2
+		} else if strings.HasPrefix(info.URL, "file://") {
+			score++
+		}
+	}
+	if isEmptyTabURL(info.URL) {
+		score--
+	}
+	return score
 }
 
 func isEmptyTabURL(url string) bool {

@@ -2,3 +2,4 @@
 2026-02-24: DOM-derived table extraction is a practical fallback when AX trees omit dynamic table rows.
 2026-02-24: Snapshot capture should merge iframe AX trees to avoid missing content loaded in nested frames.
 2026-02-24: Profile lock errors can silently force temp profiles; logging the chosen profile dir helps explain login persistence issues.
+2026-03-06: MCP over stdio is session-scoped, not daemon-persistent: server state/lifetime depends on the client-held stdin/stdout pipes, and clients can close/restart the transport at will (triggering Transport closed and process exit).

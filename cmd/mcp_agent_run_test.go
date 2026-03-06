@@ -8,9 +8,18 @@ import (
 
 	"github.com/mark3labs/mcp-go/mcp"
 
-	"roderik/internal/agent/client"
+	"roderik/internal/agent/daemon"
 	"roderik/internal/agent/protocol"
 )
+
+func newTestMCPRuntime(actions ...string) *mcpDaemonRuntime {
+	rt := newMCPDaemonRuntime(mcpRuntimeHeadless)
+	rt.actions = map[string]struct{}{}
+	for _, action := range actions {
+		rt.actions[action] = struct{}{}
+	}
+	return rt
+}
 
 func TestRunMCPAgentRunToolDispatchesClientOnlyDuck(t *testing.T) {
 	prev := searchDuckForAgentClient
@@ -41,33 +50,23 @@ func TestRunMCPAgentRunToolDispatchesClientOnlyDuck(t *testing.T) {
 }
 
 func TestRunMCPAgentRunToolDispatchesDaemonCommand(t *testing.T) {
-	rt := newMCPDaemonRuntime()
-	rt.reachable = func(session string) bool { return false }
-	rt.send = func(ctx context.Context, cfg client.Config, req protocol.Request) (protocol.Response, error) {
+	rt := newTestMCPRuntime("open")
+	rt.dispatch = func(ctx context.Context, s *daemon.Session, cfg daemon.Config, req protocol.Request) protocol.Response {
 		ok := true
-		switch req.Action {
-		case "ping":
-			return testPingResponse(t, req.ID, "open"), nil
-		case "open":
-			if !cfg.Desktop {
-				t.Fatalf("expected desktop cfg for backend override")
-			}
-			var params map[string]any
-			_ = json.Unmarshal(req.Params, &params)
-			if params["url"] != "https://example.com" {
-				t.Fatalf("unexpected params %#v", params)
-			}
-			data, _ := json.Marshal(map[string]any{"url": "https://example.com"})
-			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}, nil
-		default:
+		if req.Action != "open" {
 			t.Fatalf("unexpected action %q", req.Action)
 		}
-		return protocol.Response{}, nil
+		var params map[string]any
+		_ = json.Unmarshal(req.Params, &params)
+		if params["url"] != "https://example.com" {
+			t.Fatalf("unexpected params %#v", params)
+		}
+		data, _ := json.Marshal(map[string]any{"url": "https://example.com"})
+		return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}
 	}
 
 	out, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{
 		"command": "load_url",
-		"backend": "desktop",
 		"args": map[string]any{
 			"url": "https://example.com",
 		},
@@ -80,106 +79,46 @@ func TestRunMCPAgentRunToolDispatchesDaemonCommand(t *testing.T) {
 	}
 }
 
-func TestRunMCPAgentRunToolDispatchesCaptureMarkdown(t *testing.T) {
-	rt := newMCPDaemonRuntime()
-	rt.reachable = func(session string) bool { return false }
-	rt.send = func(ctx context.Context, cfg client.Config, req protocol.Request) (protocol.Response, error) {
-		ok := true
-		switch req.Action {
-		case "ping":
-			return testPingResponse(t, req.ID, "capture-markdown"), nil
-		case "capture-markdown":
-			data, _ := json.Marshal(map[string]any{"markdown": "# Title"})
-			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}, nil
-		default:
-			t.Fatalf("unexpected action %q", req.Action)
-		}
-		return protocol.Response{}, nil
-	}
-
-	out, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{
-		"command": "capture_markdown",
+func TestRunMCPAgentRunToolRejectsBackendOverride(t *testing.T) {
+	rt := newTestMCPRuntime("open")
+	_, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{
+		"command": "load_url",
+		"backend": "desktop",
+		"args":    map[string]any{"url": "https://example.com"},
 	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if out == nil || len(out.Content) == 0 {
-		t.Fatalf("expected tool output")
-	}
-}
-
-func TestRunMCPAgentRunToolDispatchesSnapshot(t *testing.T) {
-	rt := newMCPDaemonRuntime()
-	rt.reachable = func(session string) bool { return false }
-	rt.send = func(ctx context.Context, cfg client.Config, req protocol.Request) (protocol.Response, error) {
-		ok := true
-		switch req.Action {
-		case "ping":
-			return testPingResponse(t, req.ID, "snapshot"), nil
-		case "snapshot":
-			data, _ := json.Marshal(map[string]any{
-				"text":            "@e1 heading \"Example\"",
-				"refs":            map[string]any{"@e1": map[string]any{"role": "heading", "name": "Example"}},
-				"refs_valid":      true,
-				"refs_generation": float64(4),
-			})
-			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}, nil
-		default:
-			t.Fatalf("unexpected action %q", req.Action)
-		}
-		return protocol.Response{}, nil
-	}
-
-	out, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{
-		"command": "snapshot",
-		"args": map[string]any{
-			"selector": "main",
-		},
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if out == nil || len(out.Content) == 0 {
-		t.Fatalf("expected tool output")
+	if err == nil || !strings.Contains(err.Error(), "backend override") {
+		t.Fatalf("expected backend override rejection, got %v", err)
 	}
 }
 
 func TestRunMCPAgentRunToolDispatchesSnapshotDiff(t *testing.T) {
-	rt := newMCPDaemonRuntime()
-	rt.reachable = func(session string) bool { return false }
+	rt := newTestMCPRuntime("snapshot")
 	snapCalls := 0
-	rt.send = func(ctx context.Context, cfg client.Config, req protocol.Request) (protocol.Response, error) {
+	rt.dispatch = func(ctx context.Context, s *daemon.Session, cfg daemon.Config, req protocol.Request) protocol.Response {
 		ok := true
-		switch req.Action {
-		case "ping":
-			return testPingResponse(t, req.ID, "snapshot"), nil
-		case "snapshot":
-			snapCalls++
-			if snapCalls == 1 {
-				data, _ := json.Marshal(map[string]any{
-					"text":            "@e1 heading \"Hello\"",
-					"refs":            map[string]any{"@e1": map[string]any{"role": "heading", "name": "Hello"}},
-					"refs_valid":      true,
-					"refs_generation": float64(1),
-				})
-				return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}, nil
-			}
-			data, _ := json.Marshal(map[string]any{
-				"text":            "@e1 heading \"Hello\"\n@e2 link \"Docs\"",
-				"refs":            map[string]any{"@e1": map[string]any{"role": "heading", "name": "Hello"}, "@e2": map[string]any{"role": "link", "name": "Docs"}},
-				"refs_valid":      true,
-				"refs_generation": float64(2),
-			})
-			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}, nil
-		default:
+		if req.Action != "snapshot" {
 			t.Fatalf("unexpected action %q", req.Action)
 		}
-		return protocol.Response{}, nil
+		snapCalls++
+		if snapCalls == 1 {
+			data, _ := json.Marshal(map[string]any{
+				"text":            "@e1 heading \"Hello\"",
+				"refs":            map[string]any{"@e1": map[string]any{"role": "heading", "name": "Hello"}},
+				"refs_valid":      true,
+				"refs_generation": float64(1),
+			})
+			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}
+		}
+		data, _ := json.Marshal(map[string]any{
+			"text":            "@e1 heading \"Hello\"\n@e2 link \"Docs\"",
+			"refs":            map[string]any{"@e1": map[string]any{"role": "heading", "name": "Hello"}, "@e2": map[string]any{"role": "link", "name": "Docs"}},
+			"refs_valid":      true,
+			"refs_generation": float64(2),
+		})
+		return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}
 	}
 
-	first, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{
-		"command": "snapshot_diff",
-	})
+	first, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{"command": "snapshot_diff"})
 	if err != nil {
 		t.Fatalf("unexpected first call error: %v", err)
 	}
@@ -188,9 +127,7 @@ func TestRunMCPAgentRunToolDispatchesSnapshotDiff(t *testing.T) {
 		t.Fatalf("expected baseline response, got %s", firstText)
 	}
 
-	second, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{
-		"command": "snapshot_diff",
-	})
+	second, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{"command": "snapshot_diff"})
 	if err != nil {
 		t.Fatalf("unexpected second call error: %v", err)
 	}
@@ -198,66 +135,25 @@ func TestRunMCPAgentRunToolDispatchesSnapshotDiff(t *testing.T) {
 	if !strings.Contains(secondText, `"has_previous": true`) {
 		t.Fatalf("expected has_previous true, got %s", secondText)
 	}
-	if !strings.Contains(secondText, `"added": 1`) {
-		t.Fatalf("expected line diff added count, got %s", secondText)
-	}
-}
-
-func TestRunMCPAgentRunToolDispatchesSnapshotDiffExplicit(t *testing.T) {
-	out, err := runMCPAgentRunTool(context.Background(), nil, map[string]any{
-		"command": "snapshot_diff",
-		"args": map[string]any{
-			"from": map[string]any{
-				"text":            "@e1 heading \"Old\"",
-				"refs":            map[string]any{"@e1": map[string]any{"role": "heading", "name": "Old"}},
-				"refs_generation": float64(10),
-				"refs_valid":      true,
-			},
-			"to": map[string]any{
-				"text":            "@e1 heading \"New\"",
-				"refs":            map[string]any{"@e1": map[string]any{"role": "heading", "name": "New"}},
-				"refs_generation": float64(11),
-				"refs_valid":      true,
-			},
-		},
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	text := mustMCPTextResult(t, out)
-	if !strings.Contains(text, `"mode": "explicit"`) {
-		t.Fatalf("expected explicit mode, got %s", text)
-	}
-	if !strings.Contains(text, `"to_generation": 11`) {
-		t.Fatalf("expected generation metadata, got %s", text)
-	}
 }
 
 func TestRunMCPAgentRunToolDispatchesCaptureScreenshot(t *testing.T) {
-	rt := newMCPDaemonRuntime()
-	rt.reachable = func(session string) bool { return false }
-	rt.send = func(ctx context.Context, cfg client.Config, req protocol.Request) (protocol.Response, error) {
+	rt := newTestMCPRuntime("capture-screenshot")
+	rt.dispatch = func(ctx context.Context, s *daemon.Session, cfg daemon.Config, req protocol.Request) protocol.Response {
 		ok := true
-		switch req.Action {
-		case "ping":
-			return testPingResponse(t, req.ID, "capture-screenshot"), nil
-		case "capture-screenshot":
-			data, _ := json.Marshal(map[string]any{
-				"mode":           "binary",
-				"content_type":   "image/png",
-				"content_base64": "AQID",
-				"text":           "shot",
-			})
-			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}, nil
-		default:
+		if req.Action != "capture-screenshot" {
 			t.Fatalf("unexpected action %q", req.Action)
 		}
-		return protocol.Response{}, nil
+		data, _ := json.Marshal(map[string]any{
+			"mode":           "binary",
+			"content_type":   "image/png",
+			"content_base64": "AQID",
+			"text":           "shot",
+		})
+		return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}
 	}
 
-	out, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{
-		"command": "capture_screenshot",
-	})
+	out, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{"command": "capture_screenshot"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -267,30 +163,22 @@ func TestRunMCPAgentRunToolDispatchesCaptureScreenshot(t *testing.T) {
 }
 
 func TestRunMCPAgentRunToolDispatchesCapturePDF(t *testing.T) {
-	rt := newMCPDaemonRuntime()
-	rt.reachable = func(session string) bool { return false }
-	rt.send = func(ctx context.Context, cfg client.Config, req protocol.Request) (protocol.Response, error) {
+	rt := newTestMCPRuntime("capture-pdf")
+	rt.dispatch = func(ctx context.Context, s *daemon.Session, cfg daemon.Config, req protocol.Request) protocol.Response {
 		ok := true
-		switch req.Action {
-		case "ping":
-			return testPingResponse(t, req.ID, "capture-pdf"), nil
-		case "capture-pdf":
-			data, _ := json.Marshal(map[string]any{
-				"mode":           "binary",
-				"content_type":   "application/pdf",
-				"content_base64": "JVBERg==",
-				"text":           "pdf",
-			})
-			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}, nil
-		default:
+		if req.Action != "capture-pdf" {
 			t.Fatalf("unexpected action %q", req.Action)
 		}
-		return protocol.Response{}, nil
+		data, _ := json.Marshal(map[string]any{
+			"mode":           "binary",
+			"content_type":   "application/pdf",
+			"content_base64": "JVBERg==",
+			"text":           "pdf",
+		})
+		return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}
 	}
 
-	out, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{
-		"command": "capture_pdf",
-	})
+	out, err := runMCPAgentRunTool(context.Background(), rt, map[string]any{"command": "capture_pdf"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

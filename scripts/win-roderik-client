@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# WSL helper: run the Windows roderik.exe natively via cmd.exe.
+# Optional sync: set RODERIK_WIN_SYNC=1 to copy ./roderik.exe to C:\roderik-run first.
+
+if [[ -n "${RODERIK_WIN_SYNC:-}" ]]; then
+  mkdir -p /mnt/c/roderik-run
+  cp -f ./roderik.exe /mnt/c/roderik-run/roderik.exe
+fi
+
+win_exe="${RODERIK_WINDOWS_EXE:-C:\\roderik-run\\roderik.exe}"
+cd /mnt/c
+/mnt/c/WINDOWS/System32/cmd.exe /c "$win_exe" "$@"
