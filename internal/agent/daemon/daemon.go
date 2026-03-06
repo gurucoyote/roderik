@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -51,6 +52,21 @@ var (
 	daemonCaptureScreenshot = browser.CaptureScreenshot
 	daemonCapturePDF        = browser.CapturePDF
 	daemonEnsurePage        = ensurePage
+	daemonRunSnapshot       = snapshot.Snapshot
+	daemonAttachDesktop     = desktop.AttachToWindowsChrome
+	daemonSnapshotPage      = func(page *rod.Page) *rod.Page {
+		if page == nil {
+			return nil
+		}
+		return page.Timeout(8 * time.Second)
+	}
+	daemonBrowserVersion = func(browser *rod.Browser) error {
+		if browser == nil {
+			return errors.New("nil browser")
+		}
+		_, err := browser.Timeout(2 * time.Second).Version()
+		return err
+	}
 )
 
 type Config struct {
@@ -96,6 +112,9 @@ func runWithServer(ctx context.Context, cfg Config, server *Server) error {
 		defer func() {
 			_ = logFile.Close()
 		}()
+		if crashErr := debug.SetCrashOutput(logFile, debug.CrashOptions{}); crashErr != nil {
+			fmt.Fprintf(os.Stderr, "warning: cannot set crash output for %q: %v\n", cfg.LogFile, crashErr)
+		}
 		log.SetOutput(io.MultiWriter(os.Stderr, logFile))
 	}
 
@@ -134,7 +153,7 @@ func runWithServer(ctx context.Context, cfg Config, server *Server) error {
 		_ = os.RemoveAll(pidPath)
 	}()
 
-	log.Printf("[AGENT] daemon listening session=%q", session)
+	log.Printf("[AGENT] daemon listening session=%q pid=%d", session, os.Getpid())
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -177,6 +196,11 @@ func runWithServer(ctx context.Context, cfg Config, server *Server) error {
 		}
 
 		go func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					log.Printf("[AGENT] panic in connection handler: %v\n%s", rec, string(debug.Stack()))
+				}
+			}()
 			if err := handleConn(ctx, conn, sessionState, cfg, server); err != nil {
 				log.Printf("[AGENT] connection error: %v", err)
 			}
@@ -276,21 +300,27 @@ func listenTCP(session, socketDir string) (net.Listener, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	listenAddr := fmt.Sprintf("127.0.0.1:%d", port)
+	ln, err := net.Listen("tcp", listenAddr)
 	if err != nil {
-		if errors.Is(err, syscall.EADDRINUSE) {
-			return nil, nil, fmt.Errorf("session %q already running on port %d: %w", session, port, ErrSessionAlreadyRunning)
+		log.Printf("[AGENT] preferred session port unavailable session=%q addr=%s err=%v; falling back to dynamic local port", session, listenAddr, err)
+		fallbackLn, fallbackErr := net.Listen("tcp", "127.0.0.1:0")
+		if fallbackErr != nil {
+			if errors.Is(err, syscall.EADDRINUSE) || errors.Is(fallbackErr, syscall.EADDRINUSE) {
+				return nil, nil, fmt.Errorf("session %q already running on port %d: %w", session, port, ErrSessionAlreadyRunning)
+			}
+			return nil, nil, fmt.Errorf("listen tcp preferred=%s failed: %v; fallback failed: %w", listenAddr, err, fallbackErr)
 		}
-		return nil, nil, fmt.Errorf("listen tcp: %w", err)
+		ln = fallbackLn
 	}
 
-	addr, ok := ln.Addr().(*net.TCPAddr)
+	tcpAddr, ok := ln.Addr().(*net.TCPAddr)
 	if !ok {
 		_ = ln.Close()
 		return nil, nil, fmt.Errorf("unexpected address type %T", ln.Addr())
 	}
 
-	if err := os.WriteFile(portFile, []byte(fmt.Sprintf("%d", addr.Port)), 0o644); err != nil {
+	if err := os.WriteFile(portFile, []byte(fmt.Sprintf("%d", tcpAddr.Port)), 0o644); err != nil {
 		_ = ln.Close()
 		return nil, nil, fmt.Errorf("write port file: %w", err)
 	}
@@ -397,7 +427,7 @@ func dispatch(ctx context.Context, line []byte, session *Session, cfg Config, se
 	if err != nil {
 		return errorResponse(bestEffortID(line), err)
 	}
-	return dispatchRequest(ctx, req, session, cfg, server)
+	return dispatchRequestWithTrace(ctx, req, session, cfg, server)
 }
 
 func dispatchRequest(ctx context.Context, req protocol.Request, session *Session, cfg Config, server *Server) protocol.Response {
@@ -466,8 +496,30 @@ func dispatchRequest(ctx context.Context, req protocol.Request, session *Session
 
 func DispatchRequest(ctx context.Context, session *Session, cfg Config, req protocol.Request) protocol.Response {
 	return withSessionOpLock(session, func() protocol.Response {
-		return dispatchRequest(ctx, req, session, cfg, nil)
+		return dispatchRequestWithTrace(ctx, req, session, cfg, nil)
 	})
+}
+
+func dispatchRequestWithTrace(ctx context.Context, req protocol.Request, session *Session, cfg Config, server *Server) (resp protocol.Response) {
+	start := time.Now()
+	log.Printf("[AGENT] request start id=%q action=%q desktop=%t", req.ID, req.Action, cfg.Desktop)
+	defer func() {
+		if rec := recover(); rec != nil {
+			log.Printf("[AGENT] panic while handling request id=%q action=%q: %v\n%s", req.ID, req.Action, rec, string(debug.Stack()))
+			resp = errorResponse(req.ID, fmt.Errorf("internal panic while handling %s", req.Action))
+		}
+		ok := false
+		if resp.Success != nil {
+			ok = *resp.Success
+		}
+		errMsg := strings.TrimSpace(resp.Error)
+		if errMsg == "" {
+			log.Printf("[AGENT] request end id=%q action=%q ok=%t dur=%s", req.ID, req.Action, ok, time.Since(start))
+			return
+		}
+		log.Printf("[AGENT] request end id=%q action=%q ok=%t dur=%s err=%q", req.ID, req.Action, ok, time.Since(start), errMsg)
+	}()
+	return dispatchRequest(ctx, req, session, cfg, server)
 }
 
 // ResetPageBinding forces the next action to re-select an active page target.
@@ -535,41 +587,57 @@ func handleSnapshot(ctx context.Context, req protocol.Request, session *Session,
 	if session == nil {
 		return errorResponse(req.ID, errors.New("snapshot: missing session"))
 	}
-	page, err := ensurePage(ctx, session, cfg)
+	page, err := daemonEnsurePage(ctx, session, cfg)
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
 	if cfg.Desktop {
 		params.SkipAXEnable = true
+		params.PreferFullAXTree = true
 	}
-	result, err := snapshot.Snapshot(page, params)
-	if err != nil {
-		if cfg.Desktop && strings.Contains(err.Error(), "context deadline exceeded") {
+	var lastSnapErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		snapshotPage := daemonSnapshotPage(page)
+		result, snapErr := daemonRunSnapshot(snapshotPage, params)
+		if snapErr == nil {
+			if cfg.Desktop && isEmptySnapshotResult(result) {
+				if attempt == 0 {
+					if rebound, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
+						page = rebound
+						continue
+					}
+				}
+				return errorResponse(req.ID, errors.New("snapshot: empty accessibility snapshot"))
+			}
 			session.mu.Lock()
-			session.Refs = snapshot.RefMap{}
+			session.Refs = result.Refs
 			session.RefsValid = true
 			session.RefsGeneration++
 			gen := session.RefsGeneration
 			session.mu.Unlock()
 			return successResponseWithRefs(req.ID, session, map[string]any{
-				"text":            "",
-				"refs":            snapshot.RefMap{},
+				"text":            result.Text,
+				"refs":            result.Refs,
 				"refs_generation": gen,
 			})
 		}
-		return errorResponse(req.ID, err)
+		lastSnapErr = snapErr
+		if cfg.Desktop && isDesktopTransientError(snapErr) {
+			if rebound, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
+				page = rebound
+				continue
+			}
+		}
+		return errorResponse(req.ID, snapErr)
 	}
-	session.mu.Lock()
-	session.Refs = result.Refs
-	session.RefsValid = true
-	session.RefsGeneration++
-	gen := session.RefsGeneration
-	session.mu.Unlock()
-	return successResponseWithRefs(req.ID, session, map[string]any{
-		"text":            result.Text,
-		"refs":            result.Refs,
-		"refs_generation": gen,
-	})
+	if lastSnapErr != nil {
+		return errorResponse(req.ID, fmt.Errorf("snapshot: desktop retry exhausted: %w", lastSnapErr))
+	}
+	return errorResponse(req.ID, errors.New("snapshot: desktop retry exhausted"))
+}
+
+func isEmptySnapshotResult(result snapshot.Result) bool {
+	return strings.TrimSpace(result.Text) == "" && len(result.Refs) == 0
 }
 
 func handlePages(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
@@ -1156,8 +1224,15 @@ func handleContent(ctx context.Context, req protocol.Request, session *Session, 
 		return errorResponse(req.ID, err)
 	}
 	if strings.TrimSpace(params.Selector) == "" {
-		html, err := page.HTML()
+		html, err := page.Timeout(8 * time.Second).HTML()
 		if err != nil {
+			if cfg.Desktop && isDesktopTransientError(err) {
+				if rebound, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
+					if retryHTML, retryErr := rebound.Timeout(8 * time.Second).HTML(); retryErr == nil {
+						return successResponseWithRefs(req.ID, session, map[string]any{"html": retryHTML})
+					}
+				}
+			}
 			return errorResponse(req.ID, fmt.Errorf("content: %w", err))
 		}
 		return successResponseWithRefs(req.ID, session, map[string]any{"html": html})
@@ -1389,8 +1464,18 @@ func handleEvaluate(ctx context.Context, req protocol.Request, session *Session,
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
-	res, err := page.Eval(params.Script)
+	res, err := page.Timeout(8 * time.Second).Eval(params.Script)
 	if err != nil {
+		if cfg.Desktop && isDesktopTransientError(err) {
+			if rebound, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
+				if retryRes, retryErr := rebound.Timeout(8 * time.Second).Eval(params.Script); retryErr == nil {
+					if retryRes == nil {
+						return successResponseWithRefs(req.ID, session, map[string]any{"result": nil})
+					}
+					return successResponseWithRefs(req.ID, session, map[string]any{"result": retryRes.Value.Val()})
+				}
+			}
+		}
 		return errorResponse(req.ID, fmt.Errorf("evaluate: %w", err))
 	}
 	if res == nil {
@@ -1851,6 +1936,14 @@ func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, e
 		session.mu.Unlock()
 		if cfg.Desktop {
 			if browser := page.Browser(); browser != nil {
+				if best := bestTargetInfoFromBrowser(browser); best != nil && best.TargetID != "" {
+					if newPage, err := browser.PageFromTarget(best.TargetID); err == nil && newPage != nil {
+						page = newPage
+						session.mu.Lock()
+						session.Page = newPage
+						session.mu.Unlock()
+					}
+				}
 				retarget := func() (*rod.Page, bool) {
 					if best := bestTargetInfoFromBrowser(browser); best != nil && best.TargetID != "" {
 						if newPage, err := browser.PageFromTarget(best.TargetID); err == nil {
@@ -1916,15 +2009,52 @@ func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, e
 	return page, nil
 }
 
+func reboundDesktopPage(ctx context.Context, session *Session, cfg Config) (*rod.Page, error) {
+	if session == nil {
+		return nil, errors.New("desktop: missing session")
+	}
+	session.mu.Lock()
+	session.Page = nil
+	session.pageEventReady = false
+	session.pageEventID = pageIdentity{}
+	session.mu.Unlock()
+	return daemonEnsurePage(ctx, session, cfg)
+}
+
+func isDesktopTransientError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(strings.TrimSpace(err.Error()))
+	if msg == "" {
+		return false
+	}
+	for _, marker := range []string{
+		"context deadline exceeded",
+		"target closed",
+		"websocket: close",
+		"connection reset",
+		"closed network connection",
+		"broken pipe",
+		"eof",
+		"no active page target available yet",
+	} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 func ensureBrowser(ctx context.Context, session *Session, cfg Config) (*rod.Browser, error) {
 	session.initMu.Lock()
 	defer session.initMu.Unlock()
 
 	session.mu.Lock()
-	if session.Browser != nil {
-		browser := session.Browser
-		session.mu.Unlock()
-		if _, err := browser.Timeout(2 * time.Second).Version(); err == nil {
+	browser := session.Browser
+	session.mu.Unlock()
+	if browser != nil {
+		if err := daemonBrowserVersion(browser); err == nil {
 			return browser, nil
 		}
 		session.mu.Lock()
@@ -1932,7 +2062,6 @@ func ensureBrowser(ctx context.Context, session *Session, cfg Config) (*rod.Brow
 		session.Page = nil
 		session.mu.Unlock()
 	}
-	session.mu.Unlock()
 
 	if cfg.Desktop {
 		_ = os.Setenv("RODERIK_DESKTOP_START_URL", "https://example.com/roderik-sync")
@@ -1940,7 +2069,7 @@ func ensureBrowser(ctx context.Context, session *Session, cfg Config) (*rod.Brow
 			_ = os.Setenv("RODERIK_DESKTOP_TABBED", "1")
 		}
 		profileDir := effectiveDesktopProfile(cfg)
-		result, err := desktop.AttachToWindowsChrome(ctx, desktop.AttachConfig{
+		result, err := daemonAttachDesktop(ctx, desktop.AttachConfig{
 			ProfileDir:        profileDir,
 			ProfileTitle:      pickProfileTitle(cfg.ProfileTitle, profileDir),
 			ApplyProfileTitle: shouldApplyProfileTitle(cfg.ProfileTitle, profileDir),
@@ -1997,7 +2126,7 @@ func ensureBrowser(ctx context.Context, session *Session, cfg Config) (*rod.Brow
 		return nil, fmt.Errorf("launch browser: %w", err)
 	}
 
-	browser := rod.New().ControlURL(controlURL)
+	browser = rod.New().ControlURL(controlURL)
 	if err := browser.Connect(); err != nil {
 		return nil, fmt.Errorf("connect browser: %w", err)
 	}

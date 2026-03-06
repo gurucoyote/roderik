@@ -1,71 +1,71 @@
-Roderik Desktop Session Handoff
-Date: 2026-03-06
-Repo: /root/roderik
+Handoff Summary
+Goal: make desktop automation reliable despite WSL2/Windows transport instability and stdio MCP lifecycle limits.
 
-Summary
-- Goal was interactive desktop browser co-working (human login + agent actions), avoiding accidental headless sessions.
-- MCP desktop backend repeatedly stayed in "daemon is starting"; headless backend worked.
-- Switched to CLI path (`agent-client`) as requested.
+What We Learned
+- stdio MCP is not daemon-persistent. It is session-scoped and can be closed by the client at any time.
+- Transport closed means MCP process/pipe ended; this can happen even without daemon mode.
+- In this setup, browser-backed agent_run on roderick-desktop was still unstable (process transport dropped), while client-only commands like duck worked.
 
-Current Status
-- Fresh-state cleanup done: no active `roderik` / `roderik.exe` / `agent-daemon` / `agent-client` processes left.
-- Direct WSL call `./roderik.exe agent-client --desktop ...` currently recurses/delegates repeatedly and crashes in this environment.
-- Stable execution path observed: Windows-native invocation path (via wrapper that calls Windows process context), with navigation verification (`get url`, `get title`) after `open`.
+What Was Implemented
+- Split MCP into dedicated runtime modes:
+  - mcp-headless
+  - mcp-desktop
+- Removed MCP dependency on client->daemon autospawn path; MCP now dispatches in-process via daemon dispatcher.
+- Enforced single-backend MCP semantics:
+  - backend/session overrides rejected in single-purpose MCP runtime.
+- Added desktop hardening:
+  - transient retry + page rebinding in MCP runtime.
+  - stronger user-facing target selection (avoid Chrome internal/extension pages).
+- Added tests for retry and URL filtering.
+- Documented the key limitation in learnings.txt:
+  - stdio MCP is session-scoped, not daemon-persistent.
 
-Observed Failures (Key)
-1) MCP desktop routing
-- `agent_run` desktop calls often returned: `open: ensure backend desktop: daemon is starting; try again in a moment`.
-- Same commands on `headless` succeeded.
+Critical Regression Identified
+- mcp-desktop initially drifted to session-derived profile (Roderik-mcp-desktop) instead of interactive profile.
+- Patched to pin desktop MCP default profile to Roderik in runtime config.
 
-2) Direct `./roderik.exe` from WSL
-- Repeated lines: `[desktop] WSL delegation enabled; running Windows binary: \\wsl.localhost\...`
-- Followed by recursion/fatal crash (`morestack on g0`) or timeout.
-- Also reproduced when setting `RODERIK_DESKTOP_NO_WINDOWS_DELEGATE=1` in this shell test.
+Current State
+- Code compiles/tests pass (./cache-and-test.sh).
+- Commit checkpoint created: 46359b3.
+- Remaining live issue: roderick-desktop (configured as /root/roderik/roderik.exe mcp-desktop) still drops transport on browser-backed commands in this environment.
 
-3) Navigation reliability nuance
-- `open` may return `context deadline exceeded` even when page actually navigated.
-- Verification with `get url` + `get title` is required after `open` errors.
+Proposed New Architecture (Clean Path)
+- Keep MCP over stdio as a thin stateless gateway.
+- Move real state/session ownership to a persistent Windows daemon.
+- Avoid TCP firewall pain by using Windows named pipe + WSL bridge:
+  - Windows daemon listens on \\.\pipe\roderikd.
+  - WSL bridge exposes that as local Unix socket (/tmp/roderikd.sock).
+  - MCP gateway in WSL talks to socket; reconnect-safe.
+- Result:
+  - daemon stays alive across MCP/client restarts,
+  - browser session state persists,
+  - no dependency on flaky WSL->Windows TCP/firewall path.
 
-What Was Changed
-Code
-- Updated MCP tool description to make headless default explicit for browser-coupled command-bus calls:
-  - /root/roderik/cmd/mcp.go
-- Added delegation guard attempts in desktop delegate logic:
-  - /root/roderik/cmd/desktop_delegate.go
-  - Added `RODERIK_DESKTOP_DELEGATED_ONCE` guard env handling
-  - Added `.exe` executable-name guard attempt
-  - Propagated guard env into delegated child commands
+Why This Is the Right Next Step
+- Solves the fundamental stdio lifecycle limitation.
+- Preserves MCP compatibility while delivering true daemon persistence.
+- Matches earlier empirical finding: cross-boundary stdio worked best; now we use stdio only at MCP edge, not for stateful core.
 
-Docs / Skill
-- Added Dropbox desktop runbook:
-  - /root/roderik/docs/dropbox-desktop-agent-shortest-path.md
-- Reworked skill to be generic (no site-specific examples), explicitly documenting two paths:
-  - Windows desktop co-working path
-  - Linux headless automation path
-  - /root/roderik/skills/roderik/SKILL.md
-- Added mandatory navigation verify wrapper guidance (`open` -> `get url` -> `get title`).
-
-Helper Script
-- Added WSL helper script:
-  - /root/roderik/scripts/win-roderik-client
-- Purpose: invoke Windows `roderik.exe` path from WSL workflows and reduce session friction.
-
-Validated Working Command (recent)
-- `./scripts/win-roderik-client agent-client --desktop --session win --profile Roderik ping`
-- Returned `pong` with daemon capabilities.
-
-Recommended Fresh-Session Start
-1) Ensure clean slate:
-- `pkill -f 'roderik.exe' || true`
-- `pkill -f '/root/roderik/roderik' || true`
-- `pkill -f 'agent-daemon|agent-client' || true`
-
-2) Use wrapper path first (known-good) instead of direct `./roderik.exe`:
-- `RODERIK_WIN_SYNC=1 ./scripts/win-roderik-client agent-client --desktop --session win --profile Roderik ping`
-
-3) For each navigation:
-- run `open <url>`
-- then always run `get url` and `get title` before proceeding.
-
-Open Issue to Revisit
-- Why direct WSL `./roderik.exe` desktop path still self-delegates recursively despite guard changes in `cmd/desktop_delegate.go`.
+Update 2026-03-06 (Desktop MCP Baseline Restored)
+- Desktop interactive automation is back to a working baseline on `mcp-desktop`.
+- Verified live through MCP:
+  - `run_js` works
+  - `get_html` works
+  - navigation roundtrip works
+  - `snapshot` works on the live Windows Chrome page
+- Root-cause chain that was resolved:
+  - transport churn masked a daemon crash
+  - daemon crash was a double-unlock in `internal/agent/daemon.ensureBrowser`
+  - after fixing that, desktop AX snapshot still failed because `AccessibilityQueryAXTree{}` + `body` fallback was unreliable on attached Windows Chrome
+  - switching desktop snapshots to prefer `AccessibilityGetFullAXTree` first restored snapshot reliability
+- Additional hardening now in place:
+  - per-session single-flight daemon startup in client path
+  - daemon crash output redirected into daemon log file
+  - desktop snapshot requests run under bounded timeout/retry instead of hanging indefinitely
+  - desktop daemon/profile path remains pinned to `Roderik`
+- Current known-good live behavior:
+  - `snapshot` returned `RootWebArea: Example Domain`
+  - after link navigation, `snapshot` returned `RootWebArea: Example Domains` plus table content
+- Remaining caveats:
+  - fixed session port on Windows often fails to bind with socket access-rights error; daemon falls back to dynamic localhost port via port-file and still works
+  - broader desktop command surface beyond `run_js` / `get_html` / navigation / `snapshot` is not exhaustively re-validated in this pass

@@ -3,20 +3,23 @@ package snapshot
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
 )
 
 type Options struct {
-	Interactive  bool   `json:"interactive,omitempty"`
-	Cursor       bool   `json:"cursor,omitempty"`
-	Compact      bool   `json:"compact,omitempty"`
-	Depth        int    `json:"depth,omitempty"`
-	Selector     string `json:"selector,omitempty"`
-	SkipAXEnable bool   `json:"skip_ax_enable,omitempty"`
+	Interactive      bool   `json:"interactive,omitempty"`
+	Cursor           bool   `json:"cursor,omitempty"`
+	Compact          bool   `json:"compact,omitempty"`
+	Depth            int    `json:"depth,omitempty"`
+	Selector         string `json:"selector,omitempty"`
+	SkipAXEnable     bool   `json:"skip_ax_enable,omitempty"`
+	PreferFullAXTree bool   `json:"prefer_full_ax_tree,omitempty"`
 }
 
 type Ref struct {
@@ -54,12 +57,16 @@ func Snapshot(page *rod.Page, opts Options) (Result, error) {
 		return Result{}, fmt.Errorf("snapshot: nil page")
 	}
 	if !opts.SkipAXEnable {
+		enableStart := time.Now()
+		log.Printf("[SNAPSHOT] enable accessibility start selector=%q", opts.Selector)
 		if err := (proto.AccessibilityEnable{}).Call(page); err != nil {
+			log.Printf("[SNAPSHOT] enable accessibility error selector=%q dur=%s err=%v", opts.Selector, time.Since(enableStart), err)
 			return Result{}, fmt.Errorf("snapshot: enable accessibility: %w", err)
 		}
+		log.Printf("[SNAPSHOT] enable accessibility ok selector=%q dur=%s", opts.Selector, time.Since(enableStart))
 	}
 
-	tree, err := queryAXTree(page, opts.Selector)
+	tree, err := queryAXTree(page, opts)
 	if err != nil {
 		return Result{}, fmt.Errorf("snapshot: query ax tree: %w", err)
 	}
@@ -77,15 +84,26 @@ func Snapshot(page *rod.Page, opts Options) (Result, error) {
 	return result, nil
 }
 
-func queryAXTree(page *rod.Page, selector string) (*proto.AccessibilityQueryAXTreeResult, error) {
-	if selector != "" {
-		backendID, err := backendNodeIDForSelector(page, selector)
+func queryAXTree(page *rod.Page, opts Options) (*proto.AccessibilityQueryAXTreeResult, error) {
+	if opts.Selector != "" {
+		selectorStart := time.Now()
+		log.Printf("[SNAPSHOT] selector ax query start selector=%q", opts.Selector)
+		backendID, err := backendNodeIDForSelector(page, opts.Selector)
 		if err != nil {
+			log.Printf("[SNAPSHOT] selector ax query backend lookup error selector=%q dur=%s err=%v", opts.Selector, time.Since(selectorStart), err)
 			return nil, err
 		}
-		return proto.AccessibilityQueryAXTree{BackendNodeID: backendID}.Call(page)
+		tree, err := proto.AccessibilityQueryAXTree{BackendNodeID: backendID}.Call(page)
+		if err != nil {
+			log.Printf("[SNAPSHOT] selector ax query error selector=%q dur=%s err=%v", opts.Selector, time.Since(selectorStart), err)
+			return nil, err
+		}
+		log.Printf("[SNAPSHOT] selector ax query ok selector=%q dur=%s nodes=%d", opts.Selector, time.Since(selectorStart), len(tree.Nodes))
+		return tree, nil
 	}
 
+	rootStart := time.Now()
+	log.Printf("[SNAPSHOT] root ax query start prefer_full=%t", opts.PreferFullAXTree)
 	tree, err := fallbackAXTree(
 		func() (*proto.AccessibilityQueryAXTreeResult, error) {
 			return (proto.AccessibilityQueryAXTree{}).Call(page)
@@ -93,37 +111,102 @@ func queryAXTree(page *rod.Page, selector string) (*proto.AccessibilityQueryAXTr
 		func() (*proto.AccessibilityGetFullAXTreeResult, error) {
 			return (proto.AccessibilityGetFullAXTree{}).Call(page)
 		},
+		opts.PreferFullAXTree,
 	)
 	if err == nil && len(tree.Nodes) > 0 {
+		log.Printf("[SNAPSHOT] root ax query ok dur=%s nodes=%d", time.Since(rootStart), len(tree.Nodes))
 		return tree, nil
 	}
 	if err == nil && len(tree.Nodes) == 0 {
 		err = fmt.Errorf("snapshot: empty accessibility tree")
 	}
+	if err != nil {
+		log.Printf("[SNAPSHOT] root ax query fallback to body dur=%s err=%v", time.Since(rootStart), err)
+	} else {
+		log.Printf("[SNAPSHOT] root ax query fallback to body dur=%s empty tree", time.Since(rootStart))
+	}
 
+	bodyStart := time.Now()
 	backendID, selErr := backendNodeIDForSelector(page, "body")
 	if selErr != nil {
+		log.Printf("[SNAPSHOT] body backend lookup error dur=%s err=%v", time.Since(bodyStart), selErr)
 		return nil, err
 	}
-	return proto.AccessibilityQueryAXTree{BackendNodeID: backendID}.Call(page)
+	bodyTree, bodyErr := proto.AccessibilityQueryAXTree{BackendNodeID: backendID}.Call(page)
+	if bodyErr != nil {
+		log.Printf("[SNAPSHOT] body ax query error dur=%s err=%v", time.Since(bodyStart), bodyErr)
+		return nil, bodyErr
+	}
+	log.Printf("[SNAPSHOT] body ax query ok dur=%s nodes=%d", time.Since(bodyStart), len(bodyTree.Nodes))
+	return bodyTree, nil
 }
 
 func fallbackAXTree(
 	query func() (*proto.AccessibilityQueryAXTreeResult, error),
 	full func() (*proto.AccessibilityGetFullAXTreeResult, error),
+	preferFull bool,
 ) (*proto.AccessibilityQueryAXTreeResult, error) {
-	tree, err := query()
-	if err != nil || len(tree.Nodes) > 0 {
-		return tree, err
-	}
-	if full == nil {
+	callQuery := func() (*proto.AccessibilityQueryAXTreeResult, error) {
+		queryStart := time.Now()
+		tree, err := query()
+		queryDur := time.Since(queryStart)
+		if err != nil {
+			log.Printf("[SNAPSHOT] AccessibilityQueryAXTree error dur=%s err=%v", queryDur, err)
+			return tree, err
+		}
+		if len(tree.Nodes) > 0 {
+			log.Printf("[SNAPSHOT] AccessibilityQueryAXTree ok dur=%s nodes=%d", queryDur, len(tree.Nodes))
+			return tree, nil
+		}
+		log.Printf("[SNAPSHOT] AccessibilityQueryAXTree empty dur=%s", queryDur)
 		return tree, nil
 	}
-	fullTree, fullErr := full()
-	if fullErr != nil || len(fullTree.Nodes) == 0 {
-		return tree, fullErr
+	callFull := func() (*proto.AccessibilityQueryAXTreeResult, error) {
+		if full == nil {
+			return &proto.AccessibilityQueryAXTreeResult{}, nil
+		}
+		fullStart := time.Now()
+		fullTree, fullErr := full()
+		fullDur := time.Since(fullStart)
+		if fullErr != nil {
+			log.Printf("[SNAPSHOT] AccessibilityGetFullAXTree error dur=%s err=%v", fullDur, fullErr)
+			return nil, fullErr
+		}
+		if len(fullTree.Nodes) == 0 {
+			log.Printf("[SNAPSHOT] AccessibilityGetFullAXTree empty dur=%s", fullDur)
+			return &proto.AccessibilityQueryAXTreeResult{}, nil
+		}
+		log.Printf("[SNAPSHOT] AccessibilityGetFullAXTree ok dur=%s nodes=%d", fullDur, len(fullTree.Nodes))
+		return &proto.AccessibilityQueryAXTreeResult{Nodes: fullTree.Nodes}, nil
 	}
-	return &proto.AccessibilityQueryAXTreeResult{Nodes: fullTree.Nodes}, nil
+
+	if preferFull {
+		fullTree, fullErr := callFull()
+		if fullErr == nil && fullTree != nil && len(fullTree.Nodes) > 0 {
+			return fullTree, nil
+		}
+		if fullErr != nil {
+			queryTree, queryErr := callQuery()
+			if queryErr != nil {
+				return queryTree, fullErr
+			}
+			return queryTree, nil
+		}
+		return callQuery()
+	}
+
+	queryTree, queryErr := callQuery()
+	if queryErr != nil {
+		return queryTree, queryErr
+	}
+	if len(queryTree.Nodes) > 0 || full == nil {
+		return queryTree, nil
+	}
+	fullTree, fullErr := callFull()
+	if fullErr != nil || len(fullTree.Nodes) == 0 {
+		return queryTree, fullErr
+	}
+	return fullTree, nil
 }
 
 type domTable struct {

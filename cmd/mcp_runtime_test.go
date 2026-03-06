@@ -3,9 +3,11 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
+	"roderik/internal/agent/client"
 	"roderik/internal/agent/daemon"
 	"roderik/internal/agent/protocol"
 )
@@ -29,6 +31,12 @@ func TestNewMCPDaemonRuntimeSetsModeConfig(t *testing.T) {
 	if desktop.cfg.Profile == "" {
 		t.Fatalf("expected desktop profile to be set")
 	}
+	if strings.TrimSpace(desktop.clientCfg.LogFile) == "" {
+		t.Fatalf("expected desktop daemon log file path to be configured")
+	}
+	if !strings.Contains(desktop.clientCfg.LogFile, "agent-daemon-mcp-desktop.log") {
+		t.Fatalf("unexpected desktop daemon log path %q", desktop.clientCfg.LogFile)
+	}
 }
 
 func TestMCPDaemonRuntimeRunActionDispatchesRequest(t *testing.T) {
@@ -51,6 +59,41 @@ func TestMCPDaemonRuntimeRunActionDispatchesRequest(t *testing.T) {
 	payload, err := rt.runAction(context.Background(), "open", map[string]any{"url": "https://example.com"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+	if payload["url"] != "https://example.com" {
+		t.Fatalf("unexpected payload %#v", payload)
+	}
+}
+
+func TestMCPDaemonRuntimeRunActionUsesClientSenderByDefault(t *testing.T) {
+	rt := newMCPDaemonRuntime(mcpRuntimeHeadless)
+	rt.actions = map[string]struct{}{"open": {}}
+	rt.dispatch = nil
+	called := false
+	rt.send = func(ctx context.Context, cfg client.Config, req protocol.Request) (protocol.Response, error) {
+		called = true
+		if cfg.Session != "mcp-headless" {
+			t.Fatalf("unexpected session %q", cfg.Session)
+		}
+		if req.Action != "open" {
+			t.Fatalf("unexpected action %q", req.Action)
+		}
+		var params map[string]any
+		_ = json.Unmarshal(req.Params, &params)
+		if params["url"] != "https://example.com" {
+			t.Fatalf("unexpected params %#v", params)
+		}
+		ok := true
+		data, _ := json.Marshal(map[string]any{"url": "https://example.com"})
+		return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}, nil
+	}
+
+	payload, err := rt.runAction(context.Background(), "open", map[string]any{"url": "https://example.com"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !called {
+		t.Fatalf("expected sender to be called")
 	}
 	if payload["url"] != "https://example.com" {
 		t.Fatalf("unexpected payload %#v", payload)
@@ -135,5 +178,58 @@ func TestMCPDaemonRuntimeDesktopRetriesEmptySnapshot(t *testing.T) {
 	}
 	if !strings.Contains(stringArgFromAny(payload["text"]), "heading") {
 		t.Fatalf("unexpected payload %#v", payload)
+	}
+}
+
+func TestMCPDaemonRuntimeDesktopPreflightPingBeforeRead(t *testing.T) {
+	rt := newMCPDaemonRuntime(mcpRuntimeDesktop)
+	rt.dispatch = nil
+	rt.actions = map[string]struct{}{"evaluate": {}}
+	calls := []string{}
+	rt.send = func(ctx context.Context, cfg client.Config, req protocol.Request) (protocol.Response, error) {
+		calls = append(calls, req.Action)
+		ok := true
+		switch req.Action {
+		case "ping":
+			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok}, nil
+		case "evaluate":
+			data, _ := json.Marshal(map[string]any{"result": "ok"})
+			return protocol.Response{Version: protocol.Version, ID: req.ID, Success: &ok, Data: data}, nil
+		default:
+			t.Fatalf("unexpected action %q", req.Action)
+			return protocol.Response{}, nil
+		}
+	}
+
+	payload, err := rt.runAction(context.Background(), "evaluate", map[string]any{"script": "() => 1"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(calls) < 2 || calls[0] != "ping" {
+		t.Fatalf("expected first call to be preflight ping, got calls=%#v", calls)
+	}
+	if calls[len(calls)-1] != "evaluate" {
+		t.Fatalf("expected evaluate after ping preflight, got calls=%#v", calls)
+	}
+	if payload["result"] != "ok" {
+		t.Fatalf("unexpected payload %#v", payload)
+	}
+}
+
+func TestMCPDaemonRuntimeDesktopPreflightPingFailure(t *testing.T) {
+	rt := newMCPDaemonRuntime(mcpRuntimeDesktop)
+	rt.dispatch = nil
+	rt.actions = map[string]struct{}{"evaluate": {}}
+	rt.send = func(ctx context.Context, cfg client.Config, req protocol.Request) (protocol.Response, error) {
+		if req.Action == "ping" {
+			return protocol.Response{}, errors.New("preflight unavailable")
+		}
+		t.Fatalf("evaluate should not run when preflight ping fails")
+		return protocol.Response{}, nil
+	}
+
+	_, err := rt.runAction(context.Background(), "evaluate", map[string]any{"script": "() => 1"})
+	if err == nil || !strings.Contains(err.Error(), "preflight ping failed") {
+		t.Fatalf("expected preflight ping failure, got %v", err)
 	}
 }

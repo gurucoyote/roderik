@@ -3,3 +3,5 @@
 2026-02-24: Snapshot capture should merge iframe AX trees to avoid missing content loaded in nested frames.
 2026-02-24: Profile lock errors can silently force temp profiles; logging the chosen profile dir helps explain login persistence issues.
 2026-03-06: MCP over stdio is session-scoped, not daemon-persistent: server state/lifetime depends on the client-held stdin/stdout pipes, and clients can close/restart the transport at will (triggering Transport closed and process exit).
+2026-03-06: Desktop daemon crashes during snapshot were caused by a double-unlock in internal/agent/daemon.ensureBrowser on stale-browser rebound, not by Rod itself; crash output to the daemon log made the fatal stack visible, and the fix is to copy session.Browser outside session.mu before health-checking/clearing it.
+2026-03-06: runtime/debug.SetCrashOutput is effective for native roderik.exe daemon crashes; it captured a fatal stack that normal request tracing missed and turned an apparent DevTools/transport failure into a concrete mutex bug.

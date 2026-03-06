@@ -4,12 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
 
+	"roderik/internal/agent/client"
 	"roderik/internal/agent/daemon"
 	"roderik/internal/agent/protocol"
+	"roderik/internal/appdirs"
 	"roderik/internal/desktop"
 )
 
@@ -29,18 +35,21 @@ type mcpSnapshotState struct {
 }
 
 type mcpDaemonRuntime struct {
-	mu       sync.Mutex
-	session  *daemon.Session
-	cfg      daemon.Config
-	actions  map[string]struct{}
-	lastSnap mcpSnapshotState
-	hasSnap  bool
-	dispatch func(context.Context, *daemon.Session, daemon.Config, protocol.Request) protocol.Response
+	mu        sync.Mutex
+	session   *daemon.Session
+	cfg       daemon.Config
+	clientCfg client.Config
+	actions   map[string]struct{}
+	lastSnap  mcpSnapshotState
+	hasSnap   bool
+	dispatch  func(context.Context, *daemon.Session, daemon.Config, protocol.Request) protocol.Response
+	send      func(context.Context, client.Config, protocol.Request) (protocol.Response, error)
 }
 
 const (
 	mcpDesktopRetryDelay    = 150 * time.Millisecond
 	mcpDesktopRetryAttempts = 3
+	mcpDesktopPingTimeout   = 2 * time.Second
 )
 
 func newMCPDaemonRuntime(mode mcpRuntimeMode) *mcpDaemonRuntime {
@@ -50,6 +59,8 @@ func newMCPDaemonRuntime(mode mcpRuntimeMode) *mcpDaemonRuntime {
 		cfg.Desktop = true
 		cfg.Profile = desktop.DefaultProfileDir
 	}
+	daemonLogPath := defaultMCPDaemonLogPath(cfg.Session)
+	log.Printf("[MCP] daemon runtime configured session=%s desktop=%t daemon_log=%q", cfg.Session, cfg.Desktop, daemonLogPath)
 	actions := map[string]struct{}{}
 	for _, action := range daemon.SupportedActions() {
 		actions[action] = struct{}{}
@@ -57,11 +68,32 @@ func newMCPDaemonRuntime(mode mcpRuntimeMode) *mcpDaemonRuntime {
 	return &mcpDaemonRuntime{
 		session: daemon.NewSession(),
 		cfg:     cfg,
-		actions: actions,
-		dispatch: func(ctx context.Context, s *daemon.Session, c daemon.Config, req protocol.Request) protocol.Response {
-			return daemon.DispatchRequest(ctx, s, c, req)
+		clientCfg: client.Config{
+			Session:      cfg.Session,
+			Desktop:      cfg.Desktop,
+			Profile:      cfg.Profile,
+			ProfileTitle: cfg.ProfileTitle,
+			LogFile:      daemonLogPath,
 		},
+		actions: actions,
+		send:    client.Send,
 	}
+}
+
+func defaultMCPDaemonLogPath(session string) string {
+	if strings.TrimSpace(session) == "" {
+		session = "default"
+	}
+	logName := fmt.Sprintf("agent-daemon-%s.log", session)
+	if logsDir, err := appdirs.LogsDir(); err == nil && strings.TrimSpace(logsDir) != "" {
+		return filepath.Join(logsDir, logName)
+	}
+
+	if dir := strings.TrimSpace(filepath.Dir(mcpLogPath)); dir != "" && dir != "." {
+		return filepath.Join(dir, logName)
+	}
+
+	return logName
 }
 
 func (r *mcpDaemonRuntime) actionSupported(action string) bool {
@@ -80,10 +112,22 @@ func (r *mcpDaemonRuntime) runAction(ctx context.Context, action string, args ma
 	}
 	var lastErr error
 	for attempt := 0; attempt < mcpDesktopRetryAttempts; attempt++ {
+		if err := r.preflightDesktopRead(ctx, action); err != nil {
+			lastErr = err
+			if !isRetryableDesktopMCPError(err) || attempt >= mcpDesktopRetryAttempts-1 {
+				return nil, err
+			}
+			r.tryRecoverDesktopDaemon(ctx, action, err, attempt+1)
+			r.resetPageBinding()
+			if !sleepWithContext(ctx, mcpDesktopRetryDelay) {
+				return nil, ctx.Err()
+			}
+			continue
+		}
 		payload, err := r.runActionOnce(ctx, action, args)
 		if err == nil {
 			if action == "snapshot" && isTransientDesktopSnapshot(payload) && attempt < mcpDesktopRetryAttempts-1 {
-				daemon.ResetPageBinding(r.session)
+				r.resetPageBinding()
 				if !sleepWithContext(ctx, mcpDesktopRetryDelay) {
 					return nil, ctx.Err()
 				}
@@ -95,7 +139,8 @@ func (r *mcpDaemonRuntime) runAction(ctx context.Context, action string, args ma
 		if !isRetryableDesktopMCPError(err) || attempt >= mcpDesktopRetryAttempts-1 {
 			return nil, err
 		}
-		daemon.ResetPageBinding(r.session)
+		r.tryRecoverDesktopDaemon(ctx, action, err, attempt+1)
+		r.resetPageBinding()
 		if !sleepWithContext(ctx, mcpDesktopRetryDelay) {
 			return nil, ctx.Err()
 		}
@@ -124,13 +169,26 @@ func (r *mcpDaemonRuntime) runActionOnce(ctx context.Context, action string, arg
 		Action:  action,
 		Params:  rawParams,
 	}
-	dispatcher := r.dispatch
-	if dispatcher == nil {
-		dispatcher = func(ctx context.Context, s *daemon.Session, c daemon.Config, req protocol.Request) protocol.Response {
-			return daemon.DispatchRequest(ctx, s, c, req)
+	var resp protocol.Response
+	if r.dispatch != nil {
+		resp = r.dispatch(ctx, r.session, r.cfg, req)
+	} else {
+		if r.cfg.Desktop && action != "ping" {
+			r.probeDesktopDaemon(ctx, "pre-"+action)
+		}
+		sender := r.send
+		if sender == nil {
+			sender = client.Send
+		}
+		resp, err = sender(ctx, r.clientCfg, req)
+		if err != nil {
+			r.probeDesktopDaemon(ctx, "post-"+action)
+			if r.cfg.Desktop {
+				return nil, fmt.Errorf("%s: %w (desktop endpoint: %s)", action, err, client.StartupDiagnostic(r.clientCfg.Session))
+			}
+			return nil, fmt.Errorf("%s: %w", action, err)
 		}
 	}
-	resp := dispatcher(ctx, r.session, r.cfg, req)
 	if resp.Success == nil || !*resp.Success {
 		msg := strings.TrimSpace(resp.Error)
 		if msg == "" {
@@ -158,6 +216,52 @@ func (r *mcpDaemonRuntime) shouldRetryDesktopAction(action string) bool {
 	default:
 		return false
 	}
+}
+
+func (r *mcpDaemonRuntime) shouldPreflightDesktopPing(action string) bool {
+	if r == nil || !r.cfg.Desktop {
+		return false
+	}
+	if r.dispatch != nil {
+		return false
+	}
+	switch action {
+	case "snapshot", "get", "content", "evaluate":
+		return true
+	default:
+		return false
+	}
+}
+
+func (r *mcpDaemonRuntime) preflightDesktopRead(ctx context.Context, action string) error {
+	if !r.shouldPreflightDesktopPing(action) {
+		return nil
+	}
+	sender := r.send
+	if sender == nil {
+		sender = client.Send
+	}
+	pingCfg := r.clientCfg
+	pingCfg.Timeout = mcpDesktopPingTimeout
+	pingCtx, cancel := context.WithTimeout(ctx, mcpDesktopPingTimeout)
+	defer cancel()
+	pingReq := protocol.Request{
+		Version: protocol.Version,
+		ID:      fmt.Sprintf("mcp-preflight-%d", time.Now().UnixNano()),
+		Action:  "ping",
+	}
+	resp, err := sender(pingCtx, pingCfg, pingReq)
+	if err != nil {
+		return fmt.Errorf("%s preflight ping failed: %w (desktop endpoint: %s)", action, err, client.StartupDiagnostic(r.clientCfg.Session))
+	}
+	if resp.Success == nil || !*resp.Success {
+		msg := strings.TrimSpace(resp.Error)
+		if msg == "" {
+			msg = "daemon ping failed"
+		}
+		return fmt.Errorf("%s preflight ping failed: %s (desktop endpoint: %s)", action, msg, client.StartupDiagnostic(r.clientCfg.Session))
+	}
+	return nil
 }
 
 func isRetryableDesktopMCPError(err error) bool {
@@ -248,6 +352,93 @@ func (r *mcpDaemonRuntime) shutdown(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+func (r *mcpDaemonRuntime) probeDesktopDaemon(ctx context.Context, stage string) {
+	if r == nil || !r.cfg.Desktop || r.dispatch != nil {
+		return
+	}
+	sender := r.send
+	if sender == nil {
+		sender = client.Send
+	}
+	probeCfg := r.clientCfg
+	probeCfg.Timeout = 2 * time.Second
+	ping := protocol.Request{
+		Version: protocol.Version,
+		ID:      fmt.Sprintf("mcp-probe-%d", time.Now().UnixNano()),
+		Action:  "ping",
+	}
+	resp, err := sender(ctx, probeCfg, ping)
+	if err != nil {
+		log.Printf("[MCP] desktop daemon probe stage=%s failed: %v (%s)", stage, err, client.StartupDiagnostic(probeCfg.Session))
+		return
+	}
+	if resp.Success == nil || !*resp.Success {
+		log.Printf("[MCP] desktop daemon probe stage=%s reported failure: %s", stage, strings.TrimSpace(resp.Error))
+		return
+	}
+	log.Printf("[MCP] desktop daemon probe stage=%s ok", stage)
+}
+
+func (r *mcpDaemonRuntime) tryRecoverDesktopDaemon(ctx context.Context, action string, err error, attempt int) {
+	if r == nil || !r.cfg.Desktop || r.dispatch != nil {
+		return
+	}
+	msg := strings.ToLower(strings.TrimSpace(err.Error()))
+	if msg == "" {
+		return
+	}
+	recoverableTransport := strings.Contains(msg, "wsarecv") ||
+		strings.Contains(msg, "closed network connection") ||
+		strings.Contains(msg, "connection reset") ||
+		strings.Contains(msg, "broken pipe") ||
+		strings.Contains(msg, "eof")
+	if !recoverableTransport {
+		return
+	}
+	sender := r.send
+	if sender == nil {
+		sender = client.Send
+	}
+	pingCfg := r.clientCfg
+	pingCfg.Timeout = 1500 * time.Millisecond
+	pingReq := protocol.Request{
+		Version: protocol.Version,
+		ID:      fmt.Sprintf("mcp-recover-ping-%d", time.Now().UnixNano()),
+		Action:  "ping",
+	}
+	if resp, pingErr := sender(ctx, pingCfg, pingReq); pingErr == nil && resp.Success != nil && *resp.Success {
+		log.Printf("[MCP] desktop recover attempt=%d action=%s: daemon still reachable; keeping endpoint", attempt, action)
+		return
+	}
+
+	if runtime.GOOS == "windows" {
+		if path, pathErr := daemon.SocketPath(r.clientCfg.Session); pathErr == nil {
+			if stat, statErr := os.Stat(path); statErr == nil && !stat.IsDir() {
+				if rmErr := os.Remove(path); rmErr == nil {
+					log.Printf("[MCP] desktop recover attempt=%d action=%s: removed stale port file %s", attempt, action, path)
+				} else {
+					log.Printf("[MCP] desktop recover attempt=%d action=%s: failed removing stale port file %s: %v", attempt, action, path, rmErr)
+				}
+			}
+		}
+	}
+
+	restartCfg := r.clientCfg
+	restartCfg.Timeout = 6 * time.Second
+	if _, restartErr := sender(ctx, restartCfg, pingReq); restartErr != nil {
+		log.Printf("[MCP] desktop recover attempt=%d action=%s: restart ping failed: %v (%s)", attempt, action, restartErr, client.StartupDiagnostic(restartCfg.Session))
+		return
+	}
+	log.Printf("[MCP] desktop recover attempt=%d action=%s: restart ping succeeded", attempt, action)
+}
+
+func (r *mcpDaemonRuntime) resetPageBinding() {
+	if r == nil || r.dispatch == nil || r.session == nil {
+		return
+	}
+	daemon.ResetPageBinding(r.session)
 }
 
 func rejectMCPRoutingOverride(args map[string]any) error {

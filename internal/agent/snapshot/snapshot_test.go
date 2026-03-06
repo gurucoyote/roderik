@@ -135,6 +135,7 @@ func TestFallbackAXTreeUsesFullWhenQueryEmpty(t *testing.T) {
 				},
 			}, nil
 		},
+		false,
 	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -163,6 +164,7 @@ func TestFallbackAXTreeSkipsFullWhenQueryHasNodes(t *testing.T) {
 			fullCalled++
 			return &proto.AccessibilityGetFullAXTreeResult{}, nil
 		},
+		false,
 	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -187,6 +189,7 @@ func TestFallbackAXTreePropagatesQueryError(t *testing.T) {
 			fullCalled++
 			return &proto.AccessibilityGetFullAXTreeResult{}, nil
 		},
+		false,
 	)
 	if err == nil {
 		t.Fatalf("expected error")
@@ -238,4 +241,60 @@ func axRole(role string) *proto.AccessibilityAXValue {
 
 func axName(name string) *proto.AccessibilityAXValue {
 	return &proto.AccessibilityAXValue{Type: proto.AccessibilityAXValueTypeString, Value: gson.New(name)}
+}
+
+func TestFallbackAXTreePrefersFullWhenRequested(t *testing.T) {
+	queryCalled := 0
+	fullCalled := 0
+	tree, err := fallbackAXTree(
+		func() (*proto.AccessibilityQueryAXTreeResult, error) {
+			queryCalled++
+			return &proto.AccessibilityQueryAXTreeResult{
+				Nodes: []*proto.AccessibilityAXNode{{NodeID: proto.AccessibilityAXNodeID("query")}},
+			}, nil
+		},
+		func() (*proto.AccessibilityGetFullAXTreeResult, error) {
+			fullCalled++
+			return &proto.AccessibilityGetFullAXTreeResult{
+				Nodes: []*proto.AccessibilityAXNode{{NodeID: proto.AccessibilityAXNodeID("full")}},
+			}, nil
+		},
+		true,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if queryCalled != 0 || fullCalled != 1 {
+		t.Fatalf("expected query=0 full=1 calls, got query=%d full=%d", queryCalled, fullCalled)
+	}
+	if len(tree.Nodes) != 1 || tree.Nodes[0].NodeID != proto.AccessibilityAXNodeID("full") {
+		t.Fatalf("expected full tree node, got %#v", tree.Nodes)
+	}
+}
+
+func TestFallbackAXTreePreferFullFallsBackToQueryOnFullError(t *testing.T) {
+	queryCalled := 0
+	fullCalled := 0
+	tree, err := fallbackAXTree(
+		func() (*proto.AccessibilityQueryAXTreeResult, error) {
+			queryCalled++
+			return &proto.AccessibilityQueryAXTreeResult{
+				Nodes: []*proto.AccessibilityAXNode{{NodeID: proto.AccessibilityAXNodeID("query")}},
+			}, nil
+		},
+		func() (*proto.AccessibilityGetFullAXTreeResult, error) {
+			fullCalled++
+			return nil, errors.New("full boom")
+		},
+		true,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if queryCalled != 1 || fullCalled != 1 {
+		t.Fatalf("expected query=1 full=1 calls, got query=%d full=%d", queryCalled, fullCalled)
+	}
+	if len(tree.Nodes) != 1 || tree.Nodes[0].NodeID != proto.AccessibilityAXNodeID("query") {
+		t.Fatalf("expected query tree node, got %#v", tree.Nodes)
+	}
 }
