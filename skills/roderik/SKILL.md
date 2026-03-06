@@ -1,17 +1,28 @@
 ---
-name: roderik-agent-client
-description: Generic Roderik browser automation skill for Codex CLI. Supports two paths: Windows desktop Chrome (interactive human+agent collaboration) and Linux headless Chromium (fully automated runs).
+name: roderik-browser-workflows
+description: Generic Roderik browser automation skill for Codex CLI. Covers split MCP servers plus the agent-client/daemon CLI for Windows desktop Chrome and Linux headless Chromium.
 allowed-tools: Bash(./roderik agent-client:*), Bash(./roderik agent-daemon:*), Bash(./roderik.exe agent-client:*), Bash(./roderik.exe agent-daemon:*), Bash(./scripts/win-roderik-client:*)
 ---
 
-# Roderik Skill (`agent-client` + `agent-daemon`)
+# Roderik Skill
 
 Use this skill when:
 - The user explicitly says `roderick` or `roderik`.
 - The user asks for an interactive browser co-working session (human + agent in the same visible browser).
 - The user asks for scripted browser automation (non-interactive/headless workflow).
 
-## Two Distinct Workflow Paths
+## Browser Modes And Transports
+
+There are two browser modes and two transport layers:
+- Browser modes:
+  - Windows desktop Chrome for shared interactive sessions.
+  - Linux headless Chromium for fully automated runs.
+- Transport layers:
+  - Dedicated MCP servers: `mcp-headless` and `mcp-desktop`.
+  - Direct CLI client/daemon workflow: `agent-client` + `agent-daemon`.
+
+Use MCP when the host already exposes the `roderik` / `roderick-desktop` MCP tools.
+Use `agent-client` directly when you are driving Roderik from a shell, harness, or script.
 
 ### 1) Windows Desktop Path (Interactive Co-Working)
 Use when:
@@ -69,7 +80,7 @@ Core rules:
 ./roderik agent-client content [selector]
 ./roderik agent-client evaluate "<js>"
 ./roderik agent-client get_html [selector]   # alias for content
-./roderik agent-client run_js "<js>"         # alias for evaluate
+./roderik agent-client run_js "<js>"       # alias for evaluate
 
 # Network
 ./roderik agent-client network-list
@@ -84,6 +95,10 @@ Core rules:
 ./roderik agent-client --desktop --session <name> --profile <dir> open <url>
 ./roderik agent-client --desktop --session <name> --profile <dir> get url
 ./roderik agent-client --desktop --session <name> --profile <dir> get title
+
+# Dedicated MCP servers
+./roderik mcp-headless
+./roderik.exe mcp-desktop
 
 # WSL wrapper for native Windows execution
 RODERIK_WIN_SYNC=1 ./scripts/win-roderik-client agent-client --desktop --session <name> --profile <dir> ping
@@ -107,5 +122,9 @@ RODERIK_WIN_SYNC=1 ./scripts/win-roderik-client agent-client --desktop --session
 
 ## MCP Note
 
-- This skill is CLI-first.
-- Use MCP only when the host explicitly requires MCP transport.
+- MCP is split by backend:
+  - `roderik mcp-headless` for Linux/headless
+  - `roderik.exe mcp-desktop` for Windows desktop Chrome
+- The compatibility `roderik mcp` command starts the headless server.
+- Dedicated MCP servers are single-backend. Do not pass backend/session override args through `agent_run`; pick the correct server at startup.
+- In production, MCP still talks to the client/daemon transport. If behavior differs from the CLI path, inspect the resident daemon and its log file, not just the MCP process.

@@ -52,17 +52,22 @@ type HTMLArgs struct{}
 // mcpCmd is the cobra subcommand which will start our MCP server.
 var mcpCmd = &cobra.Command{
 	Use:   "mcp",
-	Short: "Run Roderik headless MCP server over stdio",
-	Long: `Run the Roderik MCP server as a thin wrapper over the agent client/daemon workflow.
+	Short: "Run the compatibility headless MCP server over stdio",
+	Long: `Run the compatibility MCP entrypoint. This starts the dedicated headless MCP server over stdio.
 
 Default surface is command-bus based:
   - agent_help: discover command capabilities and args
-  - agent_run: execute one command with optional args/backend
+  - agent_run: execute one command with optional args
 
-Browser commands can target backend "headless" or "desktop".
+For Windows interactive Chrome, start "roderik.exe mcp-desktop" instead.
+Dedicated MCP servers are single-backend; backend/session routing overrides are rejected.
 Client-only commands (duck, yttrans) do not require a browser session.`,
-	Example: `  # Start MCP server over stdio
+	Example: `  # Start the compatibility headless MCP server over stdio
   roderik mcp
+
+  # Preferred explicit commands
+  roderik mcp-headless
+  roderik.exe mcp-desktop
 
   # Legacy MCP tool surface can be re-enabled explicitly (for compatibility)
   RODERIK_MCP_ENABLE_LEGACY_TOOLS=1 roderik mcp`,
@@ -72,14 +77,14 @@ Client-only commands (duck, yttrans) do not require a browser session.`,
 var mcpHeadlessCmd = &cobra.Command{
 	Use:   "mcp-headless",
 	Short: "Run dedicated headless MCP server over stdio",
-	Long:  "Run the dedicated headless MCP server as an in-process daemon runtime over stdio.",
+	Long:  "Run the dedicated headless MCP server over stdio. Browser commands are served through the fixed headless agent session.",
 	Run:   runMCPHeadless,
 }
 
 var mcpDesktopCmd = &cobra.Command{
 	Use:   "mcp-desktop",
 	Short: "Run dedicated desktop MCP server over stdio",
-	Long:  "Run the dedicated desktop MCP server as an in-process daemon runtime over stdio.",
+	Long:  "Run the dedicated desktop MCP server over stdio. Browser commands are served through the fixed desktop agent session.",
 	Run:   runMCPDesktop,
 }
 
@@ -185,7 +190,7 @@ func runMCPWithMode(mode mcpRuntimeMode) {
 				"load_url",
 				mcp.WithDescription("Load a webpage at the given URL and set it as the current page for subsequent tools"),
 				mcp.WithString("url", mcp.Required(), mcp.Description("the URL of the webpage to load")),
-				mcp.WithString("backend", mcp.Description("optional backend override: headless or desktop"), mcp.Enum("headless", "desktop")),
+				mcp.WithString("backend", mcp.Description("legacy routing field; dedicated MCP servers reject backend overrides"), mcp.Enum("headless", "desktop")),
 			),
 			func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				log.Printf("[MCP] TOOL load_url CALLED args=%#v", req.Params.Arguments)
@@ -243,7 +248,7 @@ func runMCPWithMode(mode mcpRuntimeMode) {
 				"url",
 				mcp.Description("optional URL to load first; overrides the current element"),
 			),
-			mcp.WithString("backend", mcp.Description("optional backend override: headless or desktop"), mcp.Enum("headless", "desktop")),
+			mcp.WithString("backend", mcp.Description("legacy routing field; dedicated MCP servers reject backend overrides"), mcp.Enum("headless", "desktop")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			log.Printf("[MCP] TOOL get_html CALLED args=%#v", req.Params.Arguments)
@@ -353,7 +358,7 @@ func runMCPWithMode(mode mcpRuntimeMode) {
 			mcp.WithNumber("limit", mcp.Description("maximum number of entries to return (default 20, capped at 1000)")),
 			mcp.WithNumber("offset", mcp.Description("number of matching entries to skip before returning results")),
 			mcp.WithBoolean("tail", mcp.Description("when true (default) return the newest matching entries")),
-			mcp.WithString("backend", mcp.Description("optional backend override: headless or desktop"), mcp.Enum("headless", "desktop")),
+			mcp.WithString("backend", mcp.Description("legacy routing field; dedicated MCP servers reject backend overrides"), mcp.Enum("headless", "desktop")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			log.Printf("[MCP] TOOL network_list CALLED args=%#v", req.Params.Arguments)
@@ -378,7 +383,7 @@ func runMCPWithMode(mode mcpRuntimeMode) {
 			mcp.WithString("filename_suffix", mcp.Description("optional suffix appended before the file extension")),
 			mcp.WithBoolean("filename_timestamp", mcp.Description("include a timestamp in the filename")),
 			mcp.WithString("timestamp_format", mcp.Description("time format used when filename_timestamp is true (Go layout)")),
-			mcp.WithString("backend", mcp.Description("optional backend override: headless or desktop"), mcp.Enum("headless", "desktop")),
+			mcp.WithString("backend", mcp.Description("legacy routing field; dedicated MCP servers reject backend overrides"), mcp.Enum("headless", "desktop")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			log.Printf("[MCP] TOOL network_save CALLED args=%#v", req.Params.Arguments)
@@ -395,7 +400,7 @@ func runMCPWithMode(mode mcpRuntimeMode) {
 			"network_set_logging",
 			mcp.WithDescription("Enable, disable, or query network activity logging without restarting Roderik."),
 			mcp.WithBoolean("enabled", mcp.Description("optional flag; when provided sets logging state to the given value")),
-			mcp.WithString("backend", mcp.Description("optional backend override: headless or desktop"), mcp.Enum("headless", "desktop")),
+			mcp.WithString("backend", mcp.Description("legacy routing field; dedicated MCP servers reject backend overrides"), mcp.Enum("headless", "desktop")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			log.Printf("[MCP] TOOL network_set_logging CALLED args=%#v", req.Params.Arguments)
@@ -721,7 +726,7 @@ Wrap your code in an IIFE that returns a JSON‐serializable value. Example:
 				"showErrors",
 				mcp.Description("if true, return any evaluation errors in the tool result text"),
 			),
-			mcp.WithString("backend", mcp.Description("optional backend override: headless or desktop"), mcp.Enum("headless", "desktop")),
+			mcp.WithString("backend", mcp.Description("legacy routing field; dedicated MCP servers reject backend overrides"), mcp.Enum("headless", "desktop")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			log.Printf("[MCP] TOOL run_js CALLED args=%#v", req.Params.Arguments)

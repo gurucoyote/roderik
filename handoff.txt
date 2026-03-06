@@ -1,71 +1,40 @@
 Handoff Summary
-Goal: make desktop automation reliable despite WSL2/Windows transport instability and stdio MCP lifecycle limits.
 
-What We Learned
-- stdio MCP is not daemon-persistent. It is session-scoped and can be closed by the client at any time.
-- Transport closed means MCP process/pipe ended; this can happen even without daemon mode.
-- In this setup, browser-backed agent_run on roderick-desktop was still unstable (process transport dropped), while client-only commands like duck worked.
+Goal: keep the split MCP setup and desktop interactive automation docs aligned with the code that is now working.
 
-What Was Implemented
-- Split MCP into dedicated runtime modes:
-  - mcp-headless
-  - mcp-desktop
-- Removed MCP dependency on client->daemon autospawn path; MCP now dispatches in-process via daemon dispatcher.
-- Enforced single-backend MCP semantics:
-  - backend/session overrides rejected in single-purpose MCP runtime.
-- Added desktop hardening:
-  - transient retry + page rebinding in MCP runtime.
-  - stronger user-facing target selection (avoid Chrome internal/extension pages).
-- Added tests for retry and URL filtering.
-- Documented the key limitation in learnings.txt:
-  - stdio MCP is session-scoped, not daemon-persistent.
+Current Architecture
+- MCP is split into dedicated server commands:
+  - `roderik mcp-headless`
+  - `roderik.exe mcp-desktop`
+- The compatibility `roderik mcp` command starts the headless server.
+- Dedicated MCP servers are single-backend. Do not pass backend/session override args through `agent_run`.
+- In production, MCP browser commands still route through the client/daemon transport, so debugging must consider both the MCP process and any resident `agent-daemon`.
 
-Critical Regression Identified
-- mcp-desktop initially drifted to session-derived profile (Roderik-mcp-desktop) instead of interactive profile.
-- Patched to pin desktop MCP default profile to Roderik in runtime config.
+Key Learnings
+- MCP over stdio is session-scoped, not daemon-persistent. The hosting client can close the transport at any time.
+- A fresh MCP process can still reconnect to an old resident daemon, so binary reload alone is not always enough when behavior looks stale.
+- Windows desktop snapshot failures were not a Rod crash; the main hard failure was our own mutex bug in `internal/agent/daemon.ensureBrowser`.
 
-Current State
-- Code compiles/tests pass (./cache-and-test.sh).
-- Commit checkpoint created: 46359b3.
-- Remaining live issue: roderick-desktop (configured as /root/roderik/roderik.exe mcp-desktop) still drops transport on browser-backed commands in this environment.
+What Was Fixed
+- Split MCP server flow is documented and enforced as single-backend.
+- Desktop MCP default profile is pinned to `Roderik`.
+- Client startup is single-flight per session, preventing duplicate daemon autostarts under retry pressure.
+- Daemon crash output is redirected into the daemon log file.
+- Desktop snapshot retry/rebind is bounded instead of hanging indefinitely.
+- Desktop AX snapshot now prefers `AccessibilityGetFullAXTree` first, which restored live snapshot reliability on attached Windows Chrome.
 
-Proposed New Architecture (Clean Path)
-- Keep MCP over stdio as a thin stateless gateway.
-- Move real state/session ownership to a persistent Windows daemon.
-- Avoid TCP firewall pain by using Windows named pipe + WSL bridge:
-  - Windows daemon listens on \\.\pipe\roderikd.
-  - WSL bridge exposes that as local Unix socket (/tmp/roderikd.sock).
-  - MCP gateway in WSL talks to socket; reconnect-safe.
-- Result:
-  - daemon stays alive across MCP/client restarts,
-  - browser session state persists,
-  - no dependency on flaky WSL->Windows TCP/firewall path.
+Verified Live Baseline
+- `run_js` works on `mcp-desktop`.
+- `get_html` works on `mcp-desktop`.
+- navigation roundtrip works on the visible Windows Chrome page.
+- `snapshot` works again on the live desktop page.
+- Manual navigation in the shared GUI window is visible to the agent after a fresh start.
 
-Why This Is the Right Next Step
-- Solves the fundamental stdio lifecycle limitation.
-- Preserves MCP compatibility while delivering true daemon persistence.
-- Matches earlier empirical finding: cross-boundary stdio worked best; now we use stdio only at MCP edge, not for stateful core.
+Known Caveats
+- Windows fixed session port binding can fail with a socket access-rights error; the daemon falls back to a dynamic localhost port via port file and still works.
+- Broader desktop command coverage beyond `run_js`, `get_html`, navigation, and `snapshot` was not exhaustively re-validated in this pass.
 
-Update 2026-03-06 (Desktop MCP Baseline Restored)
-- Desktop interactive automation is back to a working baseline on `mcp-desktop`.
-- Verified live through MCP:
-  - `run_js` works
-  - `get_html` works
-  - navigation roundtrip works
-  - `snapshot` works on the live Windows Chrome page
-- Root-cause chain that was resolved:
-  - transport churn masked a daemon crash
-  - daemon crash was a double-unlock in `internal/agent/daemon.ensureBrowser`
-  - after fixing that, desktop AX snapshot still failed because `AccessibilityQueryAXTree{}` + `body` fallback was unreliable on attached Windows Chrome
-  - switching desktop snapshots to prefer `AccessibilityGetFullAXTree` first restored snapshot reliability
-- Additional hardening now in place:
-  - per-session single-flight daemon startup in client path
-  - daemon crash output redirected into daemon log file
-  - desktop snapshot requests run under bounded timeout/retry instead of hanging indefinitely
-  - desktop daemon/profile path remains pinned to `Roderik`
-- Current known-good live behavior:
-  - `snapshot` returned `RootWebArea: Example Domain`
-  - after link navigation, `snapshot` returned `RootWebArea: Example Domains` plus table content
-- Remaining caveats:
-  - fixed session port on Windows often fails to bind with socket access-rights error; daemon falls back to dynamic localhost port via port-file and still works
-  - broader desktop command surface beyond `run_js` / `get_html` / navigation / `snapshot` is not exhaustively re-validated in this pass
+Recommended Debug Order
+1. Confirm the correct MCP server is running (`mcp-headless` vs `mcp-desktop`).
+2. Check whether a resident `agent-daemon` from an older build is still serving the session.
+3. Inspect the daemon log before assuming the MCP stdio layer is the root cause.

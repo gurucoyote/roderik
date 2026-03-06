@@ -1,5 +1,10 @@
 # Roderik AI Chat Planning
 
+## Status Note
+- Current MCP deployment is split by backend: `roderik mcp-headless` for Linux/headless and `roderik.exe mcp-desktop` for Windows interactive Chrome.
+- The compatibility `roderik mcp` command starts the headless server.
+- References below to `roderik mcp` should be read as historical shorthand unless they explicitly discuss the compatibility entrypoint.
+
 ## Goals & Scope
 - Add a first-party `roderik ai` CLI chat command (alias `chat`) with a built-in LLM conversation loop.
 - Expose the full set of MCP tools already implemented in `cmd/mcp.go` so that the LLM can call them via standard tool/function calling.
@@ -8,7 +13,7 @@
 - Build a dynamic system prompt that captures current CLI/browser context (active URL, focused element summary, flags) so the LLM can seamlessly pick up tasks.
 - Restrict initial provider support to OpenAI-compatible APIs; ensure easy extension later.
 - Re-use practical pieces from the `kai/` MCP host project when it accelerates development (history structures, tool adapters, provider implementations).
-- Keep MCP server mode (`roderik mcp`) unchanged; avoid regressions in existing browsing commands.
+- Keep MCP server modes (`roderik mcp-headless`, `roderik.exe mcp-desktop`, plus compatibility `roderik mcp`) unchanged; avoid regressions in existing browsing commands.
 
 ## Constraints & Considerations
 - Global CLI structure lives in `cmd/`; register the new `ai` command (alias `chat`) from `cmd/root.go`.
@@ -48,7 +53,7 @@
 - Chat session maintains in-memory history with a configurable `--history-window`; stored messages/tool results are trimmed to keep token usage lean while preserving the latest tool-call context.
 - Chat loop now emits `[AI]` logs for each prompt, LLM iteration (with token counts), tool call, and tool result so operators can audit every step while watching stderr.
 - Added `--logfile` flag so sessions can tee stdout, stderr, and user keystrokes into `roderik.log` (or a custom path) without breaking interactive mode.
-- `roderik mcp` now advertises `tool_capabilities` support to connected MCP clients, letting the upcoming chat command invoke the shared tool registry without feature gating.
+- The MCP command family now advertises `tool_capabilities` support to connected MCP clients, letting the upcoming chat command invoke the shared tool registry without feature gating.
 - The MCP server `--log` flag no longer has a short `-l` alias so future AI chat logging options can reuse the short form without conflicts.
 - DuckDuckGo search tool is available for opt-in web lookups via the shared handler registry.
 - `./cache-and-test.sh` passes, confirming the new command wires cleanly into existing tests and Windows cross-build.

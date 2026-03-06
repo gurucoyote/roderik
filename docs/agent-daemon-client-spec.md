@@ -1,5 +1,12 @@
 # Agent Daemon + Client Spec
 
+## Status Note
+
+This document describes the dedicated CLI client/daemon architecture. Current MCP behavior is related but separate:
+- `roderik mcp-headless` and `roderik.exe mcp-desktop` are dedicated single-backend MCP servers.
+- The compatibility `roderik mcp` command starts the headless server.
+- In production, MCP browser commands still route through the client/daemon transport rather than bypassing it entirely.
+
 ## Summary
 Introduce `roderik agent-daemon` and `roderik agent-client` as new subcommands. The daemon is a long-running local service that owns Rod browser sessions, snapshots, and refs. The client is a stateless CLI that speaks a lightweight JSON-line protocol over a local socket to the daemon, similar to agent-browser's daemon model. This is a clean, fresh implementation that shares internal helpers where appropriate while not reusing existing Cobra/REPL commands.
 
@@ -185,8 +192,8 @@ Reuse:
 - Depth of Phase 1 command parity with agent-browser.
 
 ## MCP Migration Reference
-- See `docs/mcp-agent-parity-matrix.md` for the current MCP→new-architecture parity decisions, cutover-critical subset, and owner tickets.
-- MCP server split: use dedicated single-backend servers (`mcp-headless` on Linux and `mcp-desktop` on Windows) with in-process daemon-runtime dispatch. MCP command-bus calls no longer route through `client.Send`/daemon autostart.
+- See `docs/mcp-agent-parity-matrix.md` for the current MCP->new-architecture parity decisions, cutover-critical subset, and owner tickets.
+- MCP servers are dedicated single-backend processes (`mcp-headless` on Linux and `mcp-desktop` on Windows) layered on top of the client/daemon transport.
 
 ## Future Command Ideas
 - `select <sel|@ref> <value...>`

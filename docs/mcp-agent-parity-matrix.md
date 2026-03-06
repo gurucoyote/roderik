@@ -1,6 +1,6 @@
-# MCP → Agent Client/Daemon Parity Matrix (2026-03-04)
+# MCP -> Agent Client/Daemon Parity Matrix
 
-This document defines migration decisions for moving MCP to a thin wrapper over the new daemon-runtime architecture.
+This document defines the current MCP-to-agent mapping for the split MCP servers.
 
 ## Decision Summary
 
@@ -11,7 +11,7 @@ This document defines migration decisions for moving MCP to a thin wrapper over 
 - MCP is split into two dedicated server binaries/commands:
   - `roderik mcp-headless` (Linux/headless)
   - `roderik.exe mcp-desktop` (Windows/desktop)
-- Each MCP server owns a single in-process daemon runtime (no MCP client.Send/autospawn daemon hop).
+- Each MCP server is single-backend (`mcp-headless` or `mcp-desktop`) and routes browser work through the matching agent client/daemon session.
 - Browser-coupled tools run on the server's fixed backend; backend/session overrides are rejected.
 
 ## Cutover-Critical Set (must land before `roderik-p21`)
@@ -65,5 +65,7 @@ Legend:
 
 ## Notes
 
-- MCP command-bus interface is now `agent_help` + `agent_run`; browser-coupled commands accept optional backend override (`headless` / `desktop`), client-only commands reject backend/session overrides.
-- `roderik-p21` owns thin-wrapper semantics for command-bus dispatch and managed shutdown in-process.
+- MCP command-bus interface is `agent_help` + `agent_run`.
+- Dedicated MCP servers do not accept backend/session routing overrides; choose the correct server at startup.
+- The compatibility `roderik mcp` command starts the headless server.
+- `roderik-p21` owns thin-wrapper semantics for command-bus dispatch and managed shutdown.

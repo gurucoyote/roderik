@@ -19,8 +19,7 @@ These playbooks assume the current MCP command-bus model:
   - `agent_run` with `{"command":"get","args":{"field":"url"}}`
   - `agent_run` with `{"command":"snapshot"}`
 - Operator performs interactive login (including 2FA/captcha) in that visible Chrome window.
-- Agent resumes with desktop backend only:
- - Agent resumes with the same desktop MCP server:
+- Agent resumes with the same desktop MCP server:
   - locate upload button via `snapshot`/refs
   - click upload UI
   - select target flow (upload file/upload folder)
@@ -31,7 +30,7 @@ These playbooks assume the current MCP command-bus model:
 
 ## Messenger DOM Walk
 - Load Facebook with `agent_run` and `{"command":"load_url","args":{"url":"https://www.facebook.com/messages"}}` and have the operator open the target conversation.
-- Verify the iframe/content is reachable by running `agent_run` with `{"command":"snapshot"}` and checking for timestamp headers such as “Today at 3:24 PM”.
+- Verify the iframe/content is reachable by running `agent_run` with `{"command":"snapshot"}` and checking for timestamp headers such as “Today at 3:24 PM”.
 - Use `agent_run` with `{"command":"run_js","args":{"script":"..."}}` to scan `div[role="row"]` elements:
   - Rows containing an `h4` are timestamp separators; cache their text for the messages that follow.
   - For other rows, read the sender from the first direct `span`, collect any message bodies from `div[dir="auto"]` spans, and detect audio clips by matching `row.innerText` against a `\d+:\d{2}` duration or by checking for audio controls.

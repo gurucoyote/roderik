@@ -11,7 +11,8 @@
 - `GOCACHE=$(pwd)/.cache GOMODCACHE=$(pwd)/.modcache go test ./...` — run unit and integration tests using local caches (required when network egress is blocked).
 - `./cache-and-test.sh` — populate `.cache`/`.modcache` and invoke `go test ./cmd/...` without external network access; **agents should default to this helper** so we avoid repeating manual cache setup instructions.
 - `./roderik <url>` — launch the interactive browser session against a target URL.
-- `go run ./cmd/mcp.go` — start the MCP server variant for agent integrations.
+- `go run . mcp-headless` — start the dedicated headless MCP server over stdio.
+- `go run . mcp-desktop` — start the dedicated desktop MCP server over stdio.
 
 ## Coding Style & Naming Conventions
 - Follow idiomatic Go style with tabs for indentation; run `gofmt -w <files>` before committing.
@@ -37,6 +38,7 @@
 
 ## WSL2 ↔ Windows Chrome Attachment
 - Use the `--desktop` flag (`roderik --desktop <url>`) to attach to the Windows Chrome instance. Running the native `roderik.exe` on Windows avoids WSL firewall issues; see `docs/profile-management-plan.md` for profile selection and naming plans, and `docs/wsl-windows-legacy.md` for the older WSL-only workflow.
+- MCP now follows the same split: use `roderik mcp-headless` for Linux/headless automation and `roderik.exe mcp-desktop` for Windows interactive Chrome. The compatibility `mcp` command starts the headless server; backend overrides are not part of the dedicated MCP flow.
 - `--profile` selects (or, if omitted, interactively prompts for) the Chrome profile; when provided it also seeds the default window title, while `--profile-title` can override the label written into Chrome’s `Local State`.
 - Navigation hooks reset the active element after each page load; commands like `search`, `elem`, and `click` now track the desktop browser when you navigate in the GUI. If a real click times out, the shell falls back to the element’s `href` so link traversal continues.
 - `type` accepts multiple words and strips optional wrapping quotes before sending keys, matching common CLI usage (e.g., `type "roderik browser"`).
@@ -50,7 +52,7 @@
 
 ## MCP Messenger DOM Walk Playbook
 - Load Facebook with `gui-browser/load_url` and let the user bring the desired Messenger thread into view.
-- Confirm iframe content is reachable by running `gui-browser/head` (e.g., `{"level":"4"}`) and looking for timestamp headers like “Today at 3:24 PM”.
+- Confirm iframe content is reachable by running `gui-browser/head` (e.g., `{"level":"4"}`) and looking for timestamp headers like “Today at 3:24 PM”.
 - Use `gui-browser/run_js` to iterate `div[role="row"]` nodes: treat rows with `h4` as timestamp markers, and for other rows capture the sender from the first direct `span`, message text from `div[dir="auto"]` spans, and audio durations via `row.innerText` regex checks.
 - Return an array of `{sender, timestamp, text?, audioDuration?}` objects (slice as needed) to report the latest messages.
 - We have not yet found a reliable way to load older items—previous mouse wheel and JS scroll attempts have failed—so take note when history is truncated and report back for follow-up. Use `row.outerHTML` captures when you need to inspect structure before extracting new fields.
