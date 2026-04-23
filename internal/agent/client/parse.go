@@ -78,6 +78,10 @@ func ParseCommand(args []string) (ParsedCommand, error) {
 		return parseAct(args[1:])
 	case "settle":
 		return parseSettle(args[1:])
+	case "select":
+		return parseSelect(args[1:])
+	case "scroll":
+		return parseScroll(args[1:])
 	default:
 		return ParsedCommand{}, fmt.Errorf("unknown command %q", args[0])
 	}
@@ -111,7 +115,8 @@ func parseSnapshot(args []string) (ParsedCommand, error) {
 		params["cursor"] = true
 	}
 	if *clickable {
-		params["clickable"] = true
+		// -c/--clickable is an alias for --interactive: shows only actionable elements
+		params["interactive"] = true
 	}
 	if *depth > 0 {
 		params["depth"] = *depth
