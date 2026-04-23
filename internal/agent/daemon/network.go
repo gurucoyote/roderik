@@ -221,6 +221,18 @@ func (l *networkEventLog) EntryByID(id string) (*networkLogEntry, bool) {
 		bodyCopy.Data = append([]byte(nil), entry.Body.Data...)
 		clone.Body = &bodyCopy
 	}
+	if entry.Response != nil {
+		respCopy := *entry.Response
+		clone.Response = &respCopy
+	}
+	if entry.Finished != nil {
+		finCopy := *entry.Finished
+		clone.Finished = &finCopy
+	}
+	if entry.Failure != nil {
+		failCopy := *entry.Failure
+		clone.Failure = &failCopy
+	}
 	return &clone, true
 }
 
@@ -238,6 +250,18 @@ func (l *networkEventLog) Entries() []*networkLogEntry {
 				bodyCopy := *entry.Body
 				bodyCopy.Data = append([]byte(nil), entry.Body.Data...)
 				copyEntry.Body = &bodyCopy
+			}
+			if entry.Response != nil {
+				respCopy := *entry.Response
+				copyEntry.Response = &respCopy
+			}
+			if entry.Finished != nil {
+				finCopy := *entry.Finished
+				copyEntry.Finished = &finCopy
+			}
+			if entry.Failure != nil {
+				failCopy := *entry.Failure
+				copyEntry.Failure = &failCopy
 			}
 			results = append(results, &copyEntry)
 		}
@@ -349,7 +373,8 @@ func (f networkLogFilter) matches(entry *networkLogEntry) bool {
 		if len(f.Domains) > 0 {
 			match := false
 			for _, domain := range f.Domains {
-				if strings.Contains(host, strings.ToLower(domain)) {
+				d := strings.ToLower(domain)
+				if host == d || strings.HasSuffix(host, "."+d) {
 					match = true
 					break
 				}
