@@ -20,6 +20,7 @@ type Options struct {
 	Selector         string `json:"selector,omitempty"`
 	SkipAXEnable     bool   `json:"skip_ax_enable,omitempty"`
 	PreferFullAXTree bool   `json:"prefer_full_ax_tree,omitempty"`
+	Mode             string `json:"mode,omitempty"`
 }
 
 type Ref struct {
@@ -242,6 +243,8 @@ func BuildFromTree(tree *proto.AccessibilityQueryAXTreeResult, opts Options) Res
 	keep := map[proto.AccessibilityAXNodeID]bool{}
 	if opts.Interactive || opts.Cursor {
 		markInteractive(rootID, children, idMap, keep)
+	} else if opts.Mode != "" {
+		markByMode(rootID, children, idMap, keep, opts.Mode)
 	} else {
 		for _, node := range tree.Nodes {
 			if !node.Ignored {
@@ -581,4 +584,72 @@ func markInteractive(root proto.AccessibilityAXNodeID, children map[proto.Access
 		return interactive
 	}
 	return walk(root)
+}
+
+// ValidModes returns the set of supported semantic snapshot modes.
+func ValidModes() []string {
+	return []string{"form", "dialog", "navigation", "headings", "visible-only"}
+}
+
+// modeRoleSet maps each semantic mode to the set of ARIA roles it includes.
+var modeRoleSet = map[string]map[string]bool{
+	"form": {
+		"form": true, "textbox": true, "combobox": true, "checkbox": true,
+		"radio": true, "listbox": true, "option": true, "slider": true,
+		"spinbutton": true, "switch": true, "searchbox": true,
+		"button": true, "link": true,
+	},
+	"dialog": {
+		"dialog": true, "alertdialog": true, "alert": true,
+	},
+	"navigation": {
+		"navigation": true, "link": true, "menuitem": true,
+		"menuitemcheckbox": true, "menuitemradio": true, "tab": true,
+		"tablist": true, "menubar": true, "breadcrumb": true,
+	},
+	"headings": {
+		"heading": true,
+	},
+	"visible-only": {},
+}
+
+// markByMode walks the AX tree and marks nodes matching the given semantic mode.
+func markByMode(root proto.AccessibilityAXNodeID, children map[proto.AccessibilityAXNodeID][]*proto.AccessibilityAXNode, idMap map[proto.AccessibilityAXNodeID]*proto.AccessibilityAXNode, keep map[proto.AccessibilityAXNodeID]bool, mode string) {
+	roleSet, ok := modeRoleSet[mode]
+	if !ok {
+		for id, node := range idMap {
+			if !node.Ignored {
+				keep[id] = true
+			}
+		}
+		return
+	}
+
+	if mode == "visible-only" {
+		for id, node := range idMap {
+			if !node.Ignored {
+				keep[id] = true
+			}
+		}
+		return
+	}
+
+	var walk func(id proto.AccessibilityAXNodeID) bool
+	walk = func(id proto.AccessibilityAXNodeID) bool {
+		var matched bool
+		for _, child := range children[id] {
+			if walk(child.NodeID) {
+				matched = true
+			}
+		}
+		node := idMap[id]
+		if node != nil && roleSet[nodeRole(node)] {
+			matched = true
+		}
+		if matched {
+			keep[id] = true
+		}
+		return matched
+	}
+	walk(root)
 }

@@ -98,6 +98,7 @@ func parseSnapshot(args []string) (ParsedCommand, error) {
 	clickable := fs.Bool("c", false, "clickable")
 	depth := fs.Int("d", 0, "depth")
 	selector := fs.String("s", "", "selector")
+	mode := fs.String("m", "", "semantic mode (form,dialog,navigation,headings,visible-only)")
 	if err := fs.Parse(args); err != nil {
 		return ParsedCommand{}, err
 	}
@@ -117,6 +118,9 @@ func parseSnapshot(args []string) (ParsedCommand, error) {
 	}
 	if *selector != "" {
 		params["selector"] = *selector
+	}
+	if *mode != "" {
+		params["mode"] = *mode
 	}
 
 	return ParsedCommand{Action: "snapshot", Params: params}, nil

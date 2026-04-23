@@ -71,12 +71,14 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 				"cursor":      map[string]any{"type": "boolean", "required": false},
 				"compact":     map[string]any{"type": "boolean", "required": false},
 				"depth":       map[string]any{"type": "number", "required": false},
-				"selector":    map[string]any{"type": "string", "required": false},
-			},
-			Examples: []string{
-				`{"command":"snapshot"}`,
-				`{"command":"snapshot","args":{"selector":"main","depth":3}}`,
-			},
+"selector":    map[string]any{"type": "string", "required": false},
+				"mode":       map[string]any{"type": "string", "required": false, "description": "Semantic filter: form, dialog, navigation, headings, visible-only"},
+		},
+		Examples: []string{
+			`{"command":"snapshot"}`,
+			`{"command":"snapshot","args":{"selector":"main","depth":3}}`,
+			`{"command":"snapshot","args":{"mode":"form"}}`,
+		},
 		},
 		{
 			Command:         "snapshot_diff",
