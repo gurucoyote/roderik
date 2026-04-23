@@ -314,6 +314,14 @@ func AppendFrameSnapshots(page *rod.Page, result Result, opts Options) Result {
 		sb.WriteString(result.Text)
 		sb.WriteString("\n")
 	}
+	// Track the highest ref index from the main snapshot to avoid duplicate labels.
+	maxRefIndex := 0
+	for label := range result.Refs {
+		var idx int
+		if _, err := fmt.Sscanf(label, "@e%d", &idx); err == nil && idx > maxRefIndex {
+			maxRefIndex = idx
+		}
+	}
 	for _, frameID := range frameIDs {
 		full, err := (proto.AccessibilityGetFullAXTree{FrameID: frameID}).Call(page)
 		if err != nil || len(full.Nodes) == 0 {
@@ -323,8 +331,21 @@ func AppendFrameSnapshots(page *rod.Page, result Result, opts Options) Result {
 		if strings.TrimSpace(frameResult.Text) == "" {
 			continue
 		}
+		// Renumber frame refs to avoid collisions with main snapshot refs.
+		reindexedText := frameResult.Text
+		reindexedRefs := RefMap{}
+		for label, ref := range frameResult.Refs {
+			maxRefIndex++
+			newLabel := fmt.Sprintf("@e%d", maxRefIndex)
+			reindexedText = strings.ReplaceAll(reindexedText, label, newLabel)
+			reindexedRefs[newLabel] = ref
+		}
+		// Merge frame refs into main result
+		for k, v := range reindexedRefs {
+			result.Refs[k] = v
+		}
 		fmt.Fprintf(&sb, "frame %s\n", frameID)
-		for _, line := range strings.Split(frameResult.Text, "\n") {
+		for _, line := range strings.Split(reindexedText, "\n") {
 			fmt.Fprintf(&sb, "  %s\n", line)
 		}
 	}
