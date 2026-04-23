@@ -121,7 +121,7 @@ func sendOnce(ctx context.Context, cfg Config, req protocol.Request) (protocol.R
 		}
 		conn, err = clientDial(session, cfg.Timeout)
 		if err != nil {
-			return protocol.Response{}, ErrNoDaemon
+			return protocol.Response{}, fmt.Errorf("%w: %v", ErrNoDaemon, err)
 		}
 	}
 	defer conn.Close()
@@ -169,13 +169,11 @@ func ensureDaemonStarted(ctx context.Context, cfg Config, session string) error 
 }
 
 func ensureDaemonStartedLeader(ctx context.Context, cfg Config, session string) error {
-	if _, err := clientDial(session, 200*time.Millisecond); err == nil {
+	if conn, err := clientDial(session, 200*time.Millisecond); err == nil {
+		conn.Close()
 		return nil
 	}
 	if err := clientStartDaemon(ctx, cfg, session); err != nil {
-		if _, dialErr := clientDial(session, 200*time.Millisecond); dialErr == nil {
-			return nil
-		}
 		return err
 	}
 	if err := clientWaitForDaemon(session, cfg.Timeout); err != nil {
@@ -358,7 +356,8 @@ func waitForDaemon(session string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	backoff := defaultBackoffInitial
 	for time.Now().Before(deadline) {
-		if _, err := dial(session, 200*time.Millisecond); err == nil {
+		if conn, err := dial(session, 200*time.Millisecond); err == nil {
+			conn.Close()
 			return nil
 		}
 		time.Sleep(backoff)

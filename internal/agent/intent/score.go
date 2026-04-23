@@ -44,7 +44,16 @@ const intentScoringTemplate = `(() => {
     }
 
     function getText(el) {
-        return (el.textContent || '').trim().substring(0, 100).toLowerCase();
+        // Combine all label sources so scorers don't need to || chain
+        // which breaks because textContent is always a string.
+        const parts = [
+            (el.textContent || '').trim().substring(0, 100),
+            (el.value || '').trim().substring(0, 100),
+            (el.getAttribute('aria-label') || '').trim().substring(0, 100),
+            (el.placeholder || '').trim().substring(0, 100),
+            (el.name || '').trim(),
+        ].filter(Boolean);
+        return parts.join(' ').toLowerCase();
     }
 
     function getAriaLabel(el) {
@@ -70,7 +79,19 @@ const intentScoringTemplate = `(() => {
         }
         const all = Array.from(document.querySelectorAll(tag));
         const idx = all.indexOf(el);
-        return tag + ':nth-of-type(' + (idx + 1) + ')';
+        // Build a selector relative to the element's parent using nth-of-type
+        // which counts same-tag siblings, not global document position.
+        const parent = el.parentElement;
+        if (parent) {
+            const siblings = Array.from(parent.querySelectorAll(':scope > ' + tag));
+            const sibIdx = siblings.indexOf(el);
+            if (sibIdx >= 0) {
+                const parentSel = parent.id ? '#' + CSS.escape(parent.id) : buildSelector(parent);
+                return parentSel + ' > ' + tag + ':nth-of-type(' + (sibIdx + 1) + ')';
+            }
+        }
+        // Fallback: use global index with nth-child (less specific but valid)
+        return tag + ':nth-child(' + (idx + 1) + ')';
     }
 
     const intentScorers = {
