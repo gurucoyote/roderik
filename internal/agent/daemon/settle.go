@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/go-rod/rod"
@@ -79,8 +80,16 @@ func readSettleStateJS(checkFocus bool) string {
 }
 
 // ensureMutationCounter installs the MutationObserver if not already present.
-func ensureMutationCounter(ctx context.Context, page *rod.Page) {
-	page.Timeout(10 * time.Second).Eval(installMutationCounterJS)
+// Returns an error if page is nil or the JS injection fails.
+func ensureMutationCounter(ctx context.Context, page *rod.Page) error {
+	if page == nil {
+		return fmt.Errorf("settle: page is nil")
+	}
+	_, err := page.Timeout(10 * time.Second).Eval(installMutationCounterJS)
+	if err != nil {
+		return fmt.Errorf("settle: failed to install mutation observer: %w", err)
+	}
+	return nil
 }
 
 type settleState struct {
@@ -90,6 +99,10 @@ type settleState struct {
 
 // SettleAfterAction performs adaptive DOM settling after a browser action.
 func SettleAfterAction(ctx context.Context, page *rod.Page, opts SettleOptions) SettleResult {
+	if page == nil {
+		return SettleResult{Mode: "adaptive", Ms: 0, Reason: "skipped_nil_page", Polls: 0}
+	}
+
 	timeoutMs := opts.TimeoutMs
 	if timeoutMs < 150 {
 		timeoutMs = defaultTimeoutMs
@@ -107,7 +120,9 @@ func SettleAfterAction(ctx context.Context, page *rod.Page, opts SettleOptions) 
 	}
 	checkFocus := opts.CheckFocusStability
 
-	ensureMutationCounter(ctx, page)
+	if err := ensureMutationCounter(ctx, page); err != nil {
+		return SettleResult{Mode: "adaptive", Ms: 0, Reason: "observer_install_failed", Polls: 0}
+	}
 
 	start := time.Now()
 	var polls int
@@ -125,7 +140,18 @@ func SettleAfterAction(ctx context.Context, page *rod.Page, opts SettleOptions) 
 
 	deadline := start.Add(time.Duration(timeoutMs) * time.Millisecond)
 	for time.Now().Before(deadline) {
-		time.Sleep(time.Duration(pollMs) * time.Millisecond)
+		// Respect context cancellation instead of sleeping blindly
+		select {
+		case <-ctx.Done():
+			return SettleResult{
+				Mode:   "adaptive",
+				Ms:     int(time.Since(start).Milliseconds()),
+				Reason: "context_canceled",
+				Polls:  polls,
+			}
+		case <-time.After(time.Duration(pollMs) * time.Millisecond):
+		}
+
 		polls++
 		now := time.Now()
 
