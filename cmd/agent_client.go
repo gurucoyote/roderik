@@ -200,6 +200,8 @@ func agentClientActionHelpRegistry() []agentClientActionHelp {
 		{Action: "yttrans", Summary: "YouTube transcript download (client-only)", Examples: []string{"roderik agent-client yttrans https://youtu.be/abcdefghijk"}},
 		{Action: "ping", Summary: "Check daemon/session health", Examples: []string{"roderik agent-client ping"}},
 		{Action: "close", Summary: "Close daemon session/browser", Examples: []string{"roderik agent-client close"}},
+		{Action: "find-best", Summary: "Find best element matching a semantic intent", Examples: []string{"roderik agent-client find-best --intent submit_form"}},
+		{Action: "act", Summary: "Execute semantic action (find + click/focus)", Examples: []string{"roderik agent-client act --intent accept_cookies"}},
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i].Action < entries[j].Action

@@ -28,6 +28,7 @@ import (
 	"github.com/go-rod/rod/lib/launcher"
 	"github.com/go-rod/rod/lib/proto"
 	"roderik/browser"
+	"roderik/internal/agent/intent"
 	"roderik/internal/agent/protocol"
 	"roderik/internal/agent/snapshot"
 	"roderik/internal/appdirs"
@@ -493,6 +494,10 @@ func dispatchRequest(ctx context.Context, req protocol.Request, session *Session
 		return handleNetworkSave(req, session)
 	case "network-set-logging":
 		return handleNetworkSetLogging(req, session)
+	case "find-best":
+		return handleFindBest(ctx, req, session, cfg)
+	case "act":
+		return handleAct(ctx, req, session, cfg)
 	default:
 		return errorResponse(req.ID, fmt.Errorf("unknown action %q", req.Action))
 	}
@@ -575,6 +580,8 @@ func daemonSupportedActions() []string {
 		"network-list",
 		"network-save",
 		"network-set-logging",
+		"find-best",
+		"act",
 	}
 }
 
@@ -1561,6 +1568,161 @@ func handleEvaluate(ctx context.Context, req protocol.Request, session *Session,
 		return successResponseWithRefs(req.ID, session, map[string]any{"result": nil})
 	}
 	return successResponseWithRefs(req.ID, session, map[string]any{"result": res.Value.Val()})
+}
+
+// --- Intent handlers (find-best, act) ---
+
+type findBestParams struct {
+	Intent string `json:"intent"`
+	Scope  string `json:"scope,omitempty"`
+}
+
+type actParams struct {
+	Intent string `json:"intent"`
+	Scope  string `json:"scope,omitempty"`
+}
+
+func handleFindBest(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	var params findBestParams
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("find-best params: %w", err))
+	}
+	if params.Intent == "" {
+		return errorResponse(req.ID, errors.New("find-best: intent required"))
+	}
+	if !intent.IsValidIntent(params.Intent) {
+		return errorResponse(req.ID, fmt.Errorf("find-best: unknown intent %q; valid: %v", params.Intent, intent.ValidIntents))
+	}
+
+	js, err := intent.IntentScoringJS(params.Intent, params.Scope)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("find-best: %w", err))
+	}
+
+	page, err := ensurePage(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+
+	res, err := page.Timeout(10 * time.Second).Eval(js)
+	if err != nil {
+		if cfg.Desktop && isDesktopTransientError(err) {
+			if rebound, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
+				if retryRes, retryErr := rebound.Timeout(10 * time.Second).Eval(js); retryErr == nil {
+					return successResponseWithRefs(req.ID, session, retryRes.Value.Val())
+				}
+			}
+		}
+		return errorResponse(req.ID, fmt.Errorf("find-best: evaluate: %w", err))
+	}
+
+	return successResponseWithRefs(req.ID, session, res.Value.Val())
+}
+
+func handleAct(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	var params actParams
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("act params: %w", err))
+	}
+	if params.Intent == "" {
+		return errorResponse(req.ID, errors.New("act: intent required"))
+	}
+	if !intent.IsValidIntent(params.Intent) {
+		return errorResponse(req.ID, fmt.Errorf("act: unknown intent %q; valid: %v", params.Intent, intent.ValidIntents))
+	}
+
+	js, err := intent.IntentScoringJS(params.Intent, params.Scope)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("act: %w", err))
+	}
+
+	page, err := ensurePage(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+
+	// Phase 1: Find the best candidate
+	res, err := page.Timeout(10 * time.Second).Eval(js)
+	if err != nil {
+		if cfg.Desktop && isDesktopTransientError(err) {
+			if rebound, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
+				if retryRes, retryErr := rebound.Timeout(10 * time.Second).Eval(js); retryErr == nil {
+					res = retryRes
+					err = nil
+					page = rebound
+				}
+			}
+		}
+		if err != nil {
+			return errorResponse(req.ID, fmt.Errorf("act: find-best evaluate: %w", err))
+		}
+	}
+
+	findData, ok := res.Value.Val().(map[string]any)
+	if !ok {
+		return errorResponse(req.ID, errors.New("act: unexpected find-best result type"))
+	}
+
+	candidates, _ := findData["candidates"].([]any)
+	if len(candidates) == 0 {
+		scopeVal, _ := findData["scope"].(string)
+		if scopeVal == "" {
+			scopeVal = "document"
+		}
+		return successResponseWithRefs(req.ID, session, map[string]any{
+			"intent":         params.Intent,
+			"candidateCount": 0,
+			"candidates":     []any{},
+			"scope":          scopeVal,
+			"message":        fmt.Sprintf("no candidates found for intent '%s'", params.Intent),
+		})
+	}
+
+	top, _ := candidates[0].(map[string]any)
+	selector, _ := top["selector"].(string)
+	if selector == "" {
+		return errorResponse(req.ID, errors.New("act: top candidate has no selector"))
+	}
+	score, _ := top["score"].(float64)
+
+	// Phase 2: Execute the action
+	var actionPerformed string
+	if params.Intent == string(intent.IntentSearchField) {
+		// Focus the search field instead of clicking
+		focusJS := fmt.Sprintf(
+			"(() => { const el = document.querySelector(%s); if (!el) throw new Error('element not found'); el.focus(); return true; })()",
+			mustMarshalJSONString(selector),
+		)
+		if _, err := page.Timeout(8 * time.Second).Eval(focusJS); err != nil {
+			return errorResponse(req.ID, fmt.Errorf("act: focus: %w", err))
+		}
+		actionPerformed = "focus"
+	} else {
+		// Click the element via selector
+		el, err := page.Element(selector)
+		if err != nil {
+			return errorResponse(req.ID, fmt.Errorf("act: element not found for selector %q: %w", selector, err))
+		}
+		if err := el.Click(proto.InputMouseButtonLeft, 1); err != nil {
+			return errorResponse(req.ID, fmt.Errorf("act: click: %w", err))
+		}
+		actionPerformed = "click"
+	}
+
+	clearRefs(session)
+
+	return successResponseWithRefs(req.ID, session, map[string]any{
+		"intent":    params.Intent,
+		"action":    actionPerformed,
+		"candidate": top,
+		"score":     score,
+	})
+}
+
+// mustMarshalJSONString returns a JSON-quoted string.
+func mustMarshalJSONString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }
 
 func handleBringToFront(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {

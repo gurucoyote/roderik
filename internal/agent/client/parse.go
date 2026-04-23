@@ -72,6 +72,10 @@ func ParseCommand(args []string) (ParsedCommand, error) {
 		return parseNetworkSetLogging(args[1:])
 	case "close":
 		return ParsedCommand{Action: "close"}, nil
+	case "find-best":
+		return parseFindBest(args[1:])
+	case "act":
+		return parseAct(args[1:])
 	default:
 		return ParsedCommand{}, fmt.Errorf("unknown command %q", args[0])
 	}
@@ -546,6 +550,42 @@ func parseState(args []string) (ParsedCommand, error) {
 		params["path"] = args[1]
 	}
 	return ParsedCommand{Action: "state", Params: params}, nil
+}
+
+func parseFindBest(args []string) (ParsedCommand, error) {
+	fs := flag.NewFlagSet("find-best", flag.ContinueOnError)
+	fs.SetOutput(ioDiscard{})
+	intentFlag := fs.String("intent", "", "semantic intent (submit_form, accept_cookies, auth_action, next_step, pagination_next, dismiss, search_field, generic)")
+	scope := fs.String("scope", "", "scope selector to restrict search")
+	if err := fs.Parse(args); err != nil {
+		return ParsedCommand{}, err
+	}
+	if *intentFlag == "" {
+		return ParsedCommand{}, fmt.Errorf("find-best requires --intent")
+	}
+	params := map[string]any{"intent": *intentFlag}
+	if *scope != "" {
+		params["scope"] = *scope
+	}
+	return ParsedCommand{Action: "find-best", Params: params}, nil
+}
+
+func parseAct(args []string) (ParsedCommand, error) {
+	fs := flag.NewFlagSet("act", flag.ContinueOnError)
+	fs.SetOutput(ioDiscard{})
+	intentFlag := fs.String("intent", "", "semantic intent (submit_form, accept_cookies, auth_action, next_step, pagination_next, dismiss, search_field, generic)")
+	scope := fs.String("scope", "", "scope selector to restrict search")
+	if err := fs.Parse(args); err != nil {
+		return ParsedCommand{}, err
+	}
+	if *intentFlag == "" {
+		return ParsedCommand{}, fmt.Errorf("act requires --intent")
+	}
+	params := map[string]any{"intent": *intentFlag}
+	if *scope != "" {
+		params["scope"] = *scope
+	}
+	return ParsedCommand{Action: "act", Params: params}, nil
 }
 
 type ioDiscard struct{}

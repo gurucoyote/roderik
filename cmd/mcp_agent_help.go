@@ -442,6 +442,36 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 				`{"command":"yttrans","args":{"url":"https://youtu.be/abcdefghijk","language":"en"}}`,
 			},
 		},
+		{
+			Command:         "find-best",
+			Summary:         "Find the best-matching page element for a semantic intent",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "find-best",
+			Params: map[string]any{
+				"intent": map[string]any{"type": "string", "required": true, "enum": "submit_form,accept_cookies,auth_action,next_step,pagination_next,dismiss,search_field,generic"},
+				"scope":  map[string]any{"type": "string", "required": false},
+			},
+			Examples: []string{
+				`{"command":"find-best","args":{"intent":"submit_form"}}`,
+				`{"command":"find-best","args":{"intent":"accept_cookies","scope":"#cookie-banner"}}`,
+			},
+		},
+		{
+			Command:         "act",
+			Summary:         "Execute a semantic action: find best element and click/focus it",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "act",
+			Params: map[string]any{
+				"intent": map[string]any{"type": "string", "required": true, "enum": "submit_form,accept_cookies,auth_action,next_step,pagination_next,dismiss,search_field,generic"},
+				"scope":  map[string]any{"type": "string", "required": false},
+			},
+			Examples: []string{
+				`{"command":"act","args":{"intent":"submit_form"}}`,
+				`{"command":"act","args":{"intent":"search_field"}}`,
+			},
+		},
 	}
 	sort.Slice(commands, func(i, j int) bool {
 		return commands[i].Command < commands[j].Command
