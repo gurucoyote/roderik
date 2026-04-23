@@ -385,7 +385,18 @@ func fetchDOMTables(page *rod.Page) ([]domTable, error) {
 	if err != nil || res == nil {
 		return nil, err
 	}
-	raw := strings.TrimSpace(res.Value.String())
+	// JS returns JSON.stringify(out) which is a string value.
+	// res.Value.String() adds GJSON quoting on top, causing double-quoted
+	// JSON that Unmarshal cannot parse. Use Val() to get the raw string.
+	var raw string
+	switch v := res.Value.Val().(type) {
+	case string:
+		raw = v
+	default:
+		// Fallback: some Rod versions return the JSON object directly
+		raw = res.Value.String()
+	}
+	raw = strings.TrimSpace(raw)
 	if raw == "" || raw == "null" {
 		return nil, nil
 	}
