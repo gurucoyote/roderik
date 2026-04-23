@@ -498,6 +498,8 @@ func dispatchRequest(ctx context.Context, req protocol.Request, session *Session
 		return handleFindBest(ctx, req, session, cfg)
 	case "act":
 		return handleAct(ctx, req, session, cfg)
+	case "settle":
+		return handleSettle(ctx, req, session, cfg)
 	default:
 		return errorResponse(req.ID, fmt.Errorf("unknown action %q", req.Action))
 	}
@@ -1711,11 +1713,26 @@ func handleAct(ctx context.Context, req protocol.Request, session *Session, cfg 
 
 	clearRefs(session)
 
+	// Phase 3: Settle and capture compact state
+	settleResult := SettleAfterAction(ctx, page, DefaultSettleOptions())
+	compactState := CaptureCompactPageState(page)
+
 	return successResponseWithRefs(req.ID, session, map[string]any{
 		"intent":    params.Intent,
 		"action":    actionPerformed,
 		"candidate": top,
 		"score":     score,
+		"settle": map[string]any{
+			"mode":   settleResult.Mode,
+			"ms":     settleResult.Ms,
+			"reason": settleResult.Reason,
+			"polls":  settleResult.Polls,
+		},
+		"state": map[string]any{
+			"url":   compactState.URL,
+			"title": compactState.Title,
+			"focus": compactState.Focus,
+		},
 	})
 }
 
@@ -1723,6 +1740,35 @@ func handleAct(ctx context.Context, req protocol.Request, session *Session, cfg 
 func mustMarshalJSONString(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+func handleSettle(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	var params settleParams
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("settle params: %w", err))
+	}
+
+	page, err := ensurePage(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+
+	opts := SettleOptions{
+		TimeoutMs:           params.TimeoutMs,
+		PollMs:              params.PollMs,
+		QuietWindowMs:       params.QuietWindowMs,
+		CheckFocusStability: params.CheckFocusStability,
+	}
+
+	settle, state := SettleAndCapture(ctx, page, opts)
+	return successResponseWithRefs(req.ID, session, FormatSettleResponse(settle, state))
+}
+
+type settleParams struct {
+	TimeoutMs           int  `json:"timeout_ms,omitempty"`
+	PollMs              int  `json:"poll_ms,omitempty"`
+	QuietWindowMs       int  `json:"quiet_window_ms,omitempty"`
+	CheckFocusStability bool `json:"check_focus_stability,omitempty"`
 }
 
 func handleBringToFront(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {

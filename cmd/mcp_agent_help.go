@@ -472,6 +472,23 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 				`{"command":"act","args":{"intent":"search_field"}}`,
 			},
 		},
+		{
+			Command:         "settle",
+			Summary:         "Wait for DOM to settle after an action, return compact page state",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "settle",
+			Params: map[string]any{
+				"timeout_ms":            map[string]any{"type": "integer", "required": false},
+				"poll_ms":               map[string]any{"type": "integer", "required": false},
+				"quiet_window_ms":       map[string]any{"type": "integer", "required": false},
+				"check_focus_stability": map[string]any{"type": "boolean", "required": false},
+			},
+			Examples: []string{
+				`{"command":"settle","args":{}}`,
+				`{"command":"settle","args":{"timeout_ms":3000,"check_focus_stability":true}}`,
+			},
+		},
 	}
 	sort.Slice(commands, func(i, j int) bool {
 		return commands[i].Command < commands[j].Command

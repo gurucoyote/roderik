@@ -76,6 +76,8 @@ func ParseCommand(args []string) (ParsedCommand, error) {
 		return parseFindBest(args[1:])
 	case "act":
 		return parseAct(args[1:])
+	case "settle":
+		return parseSettle(args[1:])
 	default:
 		return ParsedCommand{}, fmt.Errorf("unknown command %q", args[0])
 	}
@@ -586,6 +588,29 @@ func parseAct(args []string) (ParsedCommand, error) {
 		params["scope"] = *scope
 	}
 	return ParsedCommand{Action: "act", Params: params}, nil
+}
+
+func parseSettle(args []string) (ParsedCommand, error) {
+	fs := flag.NewFlagSet("settle", flag.ContinueOnError)
+	fs.SetOutput(ioDiscard{})
+	timeoutMs := fs.Int("timeout-ms", 0, "max settle time in ms (0=default)")
+	pollMs := fs.Int("poll-ms", 0, "poll interval in ms (0=default)")
+	quietMs := fs.Int("quiet-ms", 0, "quiet window in ms (0=default)")
+	checkFocus := fs.Bool("check-focus", true, "check focus stability")
+	if err := fs.Parse(args); err != nil {
+		return ParsedCommand{}, err
+	}
+	params := map[string]any{"check_focus_stability": *checkFocus}
+	if *timeoutMs > 0 {
+		params["timeout_ms"] = *timeoutMs
+	}
+	if *pollMs > 0 {
+		params["poll_ms"] = *pollMs
+	}
+	if *quietMs > 0 {
+		params["quiet_window_ms"] = *quietMs
+	}
+	return ParsedCommand{Action: "settle", Params: params}, nil
 }
 
 type ioDiscard struct{}
