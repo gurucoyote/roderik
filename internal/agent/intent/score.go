@@ -90,8 +90,8 @@ const intentScoringTemplate = `(() => {
                 return parentSel + ' > ' + tag + ':nth-of-type(' + (sibIdx + 1) + ')';
             }
         }
-        // Fallback: use global index with nth-child (less specific but valid)
-        return tag + ':nth-child(' + (idx + 1) + ')';
+        // Fallback: use global index with nth-of-type (less specific but valid)
+        return tag + ':nth-of-type(' + (idx + 1) + ')';
     }
 
     const intentScorers = {

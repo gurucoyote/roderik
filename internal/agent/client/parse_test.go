@@ -271,8 +271,6 @@ func TestParseUnsupportedCommands(t *testing.T) {
 	unsupported := []string{
 		"check",
 		"uncheck",
-		"select",
-		"scroll",
 		"screenshot",
 		"pdf",
 		"state",
@@ -282,6 +280,66 @@ func TestParseUnsupportedCommands(t *testing.T) {
 		if _, err := ParseCommand([]string{name}); err == nil || !strings.Contains(err.Error(), "unknown command") {
 			t.Fatalf("expected unknown command error for %q, got %v", name, err)
 		}
+	}
+}
+
+func TestParseSelect(t *testing.T) {
+	cmd, err := ParseCommand([]string{"select", "@e5", "option1", "option2"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "select" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	if cmd.Params["target"] != "@e5" {
+		t.Fatalf("unexpected target: %#v", cmd.Params["target"])
+	}
+	values, ok := cmd.Params["values"].([]string)
+	if !ok || len(values) != 2 || values[0] != "option1" || values[1] != "option2" {
+		t.Fatalf("unexpected values: %#v", cmd.Params["values"])
+	}
+}
+
+func TestParseSelectRequiresTargetAndValues(t *testing.T) {
+	_, err := ParseCommand([]string{"select", "@e5"})
+	if err == nil || !strings.Contains(err.Error(), "select requires target and values") {
+		t.Fatalf("expected select requires target and values error, got %v", err)
+	}
+}
+
+func TestParseScroll(t *testing.T) {
+	cmd, err := ParseCommand([]string{"scroll", "down"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "scroll" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	if cmd.Params["direction"] != "down" {
+		t.Fatalf("unexpected direction: %#v", cmd.Params["direction"])
+	}
+}
+
+func TestParseScrollWithPx(t *testing.T) {
+	cmd, err := ParseCommand([]string{"scroll", "up", "300"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "scroll" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	if cmd.Params["direction"] != "up" {
+		t.Fatalf("unexpected direction: %#v", cmd.Params["direction"])
+	}
+	if cmd.Params["px"] != 300 {
+		t.Fatalf("unexpected px: %#v", cmd.Params["px"])
+	}
+}
+
+func TestParseScrollRequiresDirection(t *testing.T) {
+	_, err := ParseCommand([]string{"scroll"})
+	if err == nil || !strings.Contains(err.Error(), "scroll requires direction") {
+		t.Fatalf("expected scroll requires direction error, got %v", err)
 	}
 }
 
