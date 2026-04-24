@@ -28,6 +28,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"roderik/internal/agent/safety"
 	"roderik/internal/desktop"
 )
 
@@ -1222,6 +1223,13 @@ func isValidURL(str string) bool {
 }
 
 func LoadURL(targetURL string) (*rod.Page, error) {
+	// SSRF prevention: enforce in headless mode, warn in desktop mode.
+	// Desktop mode has a human in the loop, so we allow but warn.
+	enforce := !Desktop
+	if err := safety.SafeOpen(targetURL, enforce); err != nil {
+		return nil, fmt.Errorf("LoadURL: %w", err)
+	}
+
 	// setup network aktivity logging
 	eventLog := newNetworkEventLog()
 	setActiveEventLog(eventLog)

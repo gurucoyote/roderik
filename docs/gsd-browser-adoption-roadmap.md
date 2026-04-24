@@ -590,11 +590,11 @@ a third backend is introduced.
 
 ## Revised Priority Order (incorporating hermes-agent-go findings)
 
-0. SSRF prevention (P0 security, from hermes-agent-go) -- before any feature work
-1. find-best + act
+0. SSRF prevention (P0 security, from hermes-agent-go) -- DONE: internal/agent/safety/ with CheckSSRF + SafeOpen, integrated in daemon handleOpen and CLI LoadURL
+1. find-best + act -- DONE
 2. analyze-form + fill-form
-3. snapshot semantic modes
-4. settle-and-capture as a standard daemon pattern
+3. snapshot semantic modes -- DONE
+4. settle-and-capture as a standard daemon pattern -- DONE
 5. action timeline
 6. stronger page/frame registry
 7. assertions
