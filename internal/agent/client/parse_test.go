@@ -382,15 +382,41 @@ func TestParseAnalyzeForm(t *testing.T) {
 	}
 }
 
-func TestParseAnalyzeFormWithSelector(t *testing.T) {
-	cmd, err := ParseCommand([]string{"analyze-form", "--selector", "#login"})
+func TestParseFillForm(t *testing.T) {
+	cmd, err := ParseCommand([]string{"fill-form", "--values", `{"Email":"a@b.com"}`})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if cmd.Action != "analyze-form" {
+	if cmd.Action != "fill-form" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	if got := cmd.Params["values"]; got != `{"Email":"a@b.com"}` {
+		t.Fatalf("unexpected values: %#v", got)
+	}
+	if got := cmd.Params["submit"]; got != false {
+		t.Fatalf("unexpected submit: %#v", got)
+	}
+}
+
+func TestParseFillFormWithSelectorAndSubmit(t *testing.T) {
+	cmd, err := ParseCommand([]string{"fill-form", "--selector", "#login", "--values", `{"user":"x"}`, "--submit"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "fill-form" {
 		t.Fatalf("unexpected action: %q", cmd.Action)
 	}
 	if got := cmd.Params["selector"]; got != "#login" {
 		t.Fatalf("unexpected selector: %#v", got)
+	}
+	if got := cmd.Params["submit"]; got != true {
+		t.Fatalf("unexpected submit: %#v", got)
+	}
+}
+
+func TestParseFillFormMissingValues(t *testing.T) {
+	_, err := ParseCommand([]string{"fill-form"})
+	if err == nil || !strings.Contains(err.Error(), "requires --values") {
+		t.Fatalf("expected values required error, got %v", err)
 	}
 }

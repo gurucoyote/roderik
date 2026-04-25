@@ -78,6 +78,8 @@ func ParseCommand(args []string) (ParsedCommand, error) {
 		return parseAct(args[1:])
 	case "analyze-form":
 		return parseAnalyzeForm(args[1:])
+	case "fill-form":
+		return parseFillForm(args[1:])
 	case "settle":
 		return parseSettle(args[1:])
 	case "select":
@@ -613,6 +615,25 @@ func parseAnalyzeForm(args []string) (ParsedCommand, error) {
 		params["selector"] = *selector
 	}
 	return ParsedCommand{Action: "analyze-form", Params: params}, nil
+}
+
+func parseFillForm(args []string) (ParsedCommand, error) {
+	fs := flag.NewFlagSet("fill-form", flag.ContinueOnError)
+	fs.SetOutput(ioDiscard{})
+	values := fs.String("values", "", "JSON object of field values")
+	selector := fs.String("selector", "", "scope to a specific form selector")
+	submit := fs.Bool("submit", false, "click submit after filling")
+	if err := fs.Parse(args); err != nil {
+		return ParsedCommand{}, err
+	}
+	if *values == "" {
+		return ParsedCommand{}, fmt.Errorf("fill-form requires --values")
+	}
+	return ParsedCommand{Action: "fill-form", Params: map[string]any{
+		"values":   *values,
+		"selector": *selector,
+		"submit":   *submit,
+	}}, nil
 }
 
 func parseSettle(args []string) (ParsedCommand, error) {

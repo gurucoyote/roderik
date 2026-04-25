@@ -504,6 +504,8 @@ func dispatchRequest(ctx context.Context, req protocol.Request, session *Session
 		return handleSettle(ctx, req, session, cfg)
 	case "analyze-form":
 		return handleAnalyzeForm(ctx, req, session, cfg)
+	case "fill-form":
+		return handleFillForm(ctx, req, session, cfg)
 	default:
 		return errorResponse(req.ID, fmt.Errorf("unknown action %q", req.Action))
 	}
@@ -589,6 +591,7 @@ func daemonSupportedActions() []string {
 		"find-best",
 		"act",
 		"analyze-form",
+		"fill-form",
 	}
 }
 
@@ -1820,8 +1823,57 @@ func handleAnalyzeForm(ctx context.Context, req protocol.Request, session *Sessi
 	})
 }
 
+func handleFillForm(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	var params fillFormParams
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("fill-form params: %w", err))
+	}
+	values, err := forms.BuildValues(params.Values)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("fill-form values: %w", err))
+	}
+	page, err := ensurePage(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+
+	script := forms.FillScript(values, params.Selector, params.Submit)
+	res, err := page.Eval(script)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("fill-form: %w", err))
+	}
+
+	raw, marshalErr := json.Marshal(res.Value.Val())
+	if marshalErr != nil {
+		return errorResponse(req.ID, fmt.Errorf("fill-form: marshal: %w", marshalErr))
+	}
+	result, err := forms.ParseFillResult(raw)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("fill-form: %w", err))
+	}
+
+	if cfg.Desktop {
+		if resp := bringPageToFront(req.ID, session); resp != nil {
+			return *resp
+		}
+	}
+	clearRefs(session)
+	return successResponseWithRefs(req.ID, session, map[string]any{
+		"filled":    result.Filled,
+		"skipped":   result.Skipped,
+		"submitted": result.Submitted,
+		"summary":   result.Summary(),
+	})
+}
+
 type analyzeFormParams struct {
 	Selector string `json:"selector,omitempty"`
+}
+
+type fillFormParams struct {
+	Selector string `json:"selector,omitempty"`
+	Values   string `json:"values"`
+	Submit   bool   `json:"submit,omitempty"`
 }
 
 type settleParams struct {
