@@ -368,3 +368,29 @@ func TestParseWaitRefsInvalid(t *testing.T) {
 		t.Fatalf("unexpected refs_valid: %#v", got)
 	}
 }
+
+func TestParseAnalyzeForm(t *testing.T) {
+	cmd, err := ParseCommand([]string{"analyze-form"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "analyze-form" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	if len(cmd.Params) != 0 {
+		t.Fatalf("expected no params, got %v", cmd.Params)
+	}
+}
+
+func TestParseAnalyzeFormWithSelector(t *testing.T) {
+	cmd, err := ParseCommand([]string{"analyze-form", "--selector", "#login"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cmd.Action != "analyze-form" {
+		t.Fatalf("unexpected action: %q", cmd.Action)
+	}
+	if got := cmd.Params["selector"]; got != "#login" {
+		t.Fatalf("unexpected selector: %#v", got)
+	}
+}

@@ -76,6 +76,8 @@ func ParseCommand(args []string) (ParsedCommand, error) {
 		return parseFindBest(args[1:])
 	case "act":
 		return parseAct(args[1:])
+	case "analyze-form":
+		return parseAnalyzeForm(args[1:])
 	case "settle":
 		return parseSettle(args[1:])
 	case "select":
@@ -597,6 +599,20 @@ func parseAct(args []string) (ParsedCommand, error) {
 		params["scope"] = *scope
 	}
 	return ParsedCommand{Action: "act", Params: params}, nil
+}
+
+func parseAnalyzeForm(args []string) (ParsedCommand, error) {
+	fs := flag.NewFlagSet("analyze-form", flag.ContinueOnError)
+	fs.SetOutput(ioDiscard{})
+	selector := fs.String("selector", "", "scope to a specific form selector")
+	if err := fs.Parse(args); err != nil {
+		return ParsedCommand{}, err
+	}
+	params := map[string]any{}
+	if *selector != "" {
+		params["selector"] = *selector
+	}
+	return ParsedCommand{Action: "analyze-form", Params: params}, nil
 }
 
 func parseSettle(args []string) (ParsedCommand, error) {

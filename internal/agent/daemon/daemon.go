@@ -28,10 +28,11 @@ import (
 	"github.com/go-rod/rod/lib/launcher"
 	"github.com/go-rod/rod/lib/proto"
 	"roderik/browser"
+	"roderik/internal/agent/forms"
 	"roderik/internal/agent/intent"
 	"roderik/internal/agent/protocol"
-	"roderik/internal/agent/snapshot"
 	"roderik/internal/agent/safety"
+	"roderik/internal/agent/snapshot"
 	"roderik/internal/appdirs"
 	"roderik/internal/buildinfo"
 	"roderik/internal/desktop"
@@ -501,6 +502,8 @@ func dispatchRequest(ctx context.Context, req protocol.Request, session *Session
 		return handleAct(ctx, req, session, cfg)
 	case "settle":
 		return handleSettle(ctx, req, session, cfg)
+	case "analyze-form":
+		return handleAnalyzeForm(ctx, req, session, cfg)
 	default:
 		return errorResponse(req.ID, fmt.Errorf("unknown action %q", req.Action))
 	}
@@ -585,6 +588,7 @@ func daemonSupportedActions() []string {
 		"network-set-logging",
 		"find-best",
 		"act",
+		"analyze-form",
 	}
 }
 
@@ -1768,6 +1772,56 @@ func handleSettle(ctx context.Context, req protocol.Request, session *Session, c
 
 	settle, state := SettleAndCapture(ctx, page, opts)
 	return successResponseWithRefs(req.ID, session, FormatSettleResponse(settle, state))
+}
+
+func handleAnalyzeForm(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	var params analyzeFormParams
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("analyze-form params: %w", err))
+	}
+
+	page, err := ensurePage(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+
+	res, err := page.Timeout(8 * time.Second).Eval(forms.AnalyzeScript)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("analyze-form: %w", err))
+	}
+	if res == nil {
+		return successResponseWithRefs(req.ID, session, map[string]any{"forms": []forms.Form{}, "form_count": 0})
+	}
+
+	raw, marshalErr := json.Marshal(res.Value.Val())
+	if marshalErr != nil {
+		return errorResponse(req.ID, fmt.Errorf("analyze-form: marshal: %w", marshalErr))
+	}
+	result, err := forms.ParseAnalyzeResult(json.RawMessage(raw))
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("analyze-form: %w", err))
+	}
+
+	// Filter by selector if specified
+	if params.Selector != "" {
+		filtered := make([]forms.Form, 0)
+		for _, form := range result.Forms {
+			if form.Selector == params.Selector {
+				filtered = append(filtered, form)
+			}
+		}
+		result.Forms = filtered
+		result.FormCount = len(filtered)
+	}
+
+	return successResponseWithRefs(req.ID, session, map[string]any{
+		"forms":       result.Forms,
+		"form_count":  result.FormCount,
+	})
+}
+
+type analyzeFormParams struct {
+	Selector string `json:"selector,omitempty"`
 }
 
 type settleParams struct {
