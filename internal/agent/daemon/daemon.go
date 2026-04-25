@@ -31,6 +31,7 @@ import (
 	"roderik/internal/agent/intent"
 	"roderik/internal/agent/protocol"
 	"roderik/internal/agent/snapshot"
+	"roderik/internal/agent/safety"
 	"roderik/internal/appdirs"
 	"roderik/internal/buildinfo"
 	"roderik/internal/desktop"
@@ -960,6 +961,11 @@ func handleOpen(ctx context.Context, req protocol.Request, session *Session, cfg
 	}
 	if params.URL == "" {
 		return errorResponse(req.ID, errors.New("open: url required"))
+	}
+	// SSRF prevention: enforce block in headless mode, warn in desktop mode
+	enforce := !cfg.Desktop
+	if err := safety.SafeOpen(params.URL, enforce); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("open: %w", err))
 	}
 	page, err := ensurePage(ctx, session, cfg)
 	if err != nil {
