@@ -17,3 +17,4 @@ roderik*
 *.log
 yttrans-cache/
 context.txt
+.beads/last-touched
