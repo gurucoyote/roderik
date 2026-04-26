@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -94,6 +95,8 @@ func TestRunMCPAgentRunToolDispatchesInteractionCommands(t *testing.T) {
 		{name: "type", command: "type", daemon: "type", args: map[string]any{"target": "@e2", "text": "hello"}, wantFields: []string{`"target": "@e2"`, `"refs_generation": 3`}},
 		{name: "press", command: "press", daemon: "press", args: map[string]any{"key": "Enter"}, wantFields: []string{`"key": "Enter"`, `"refs_generation": 3`}},
 		{name: "wait", command: "wait", daemon: "wait", args: map[string]any{"refs_valid": true}, wantFields: []string{`"refs_valid": true`}},
+		{name: "analyze_form", command: "analyze_form", daemon: "analyze-form", args: map[string]any{"selector": "#login"}, wantFields: []string{`"selector": "#login"`, `"refs_generation": 3`}},
+		{name: "fill_form", command: "fill_form", daemon: "fill-form", args: map[string]any{"selector": "#signup", "values": map[string]any{"Email": "a@b.com"}, "submit": true}, wantFields: []string{`"selector": "#signup"`, `"Email": "a@b.com"`, `"submit": true`}},
 	}
 
 	for _, tc := range tests {
@@ -109,7 +112,7 @@ func TestRunMCPAgentRunToolDispatchesInteractionCommands(t *testing.T) {
 					t.Fatalf("decode params: %v", err)
 				}
 				for key, want := range tc.args {
-					if params[key] != want {
+					if !reflect.DeepEqual(params[key], want) {
 						t.Fatalf("unexpected %s: got %#v want %#v", key, params[key], want)
 					}
 				}
@@ -169,7 +172,7 @@ func TestRunMCPAgentRunToolDispatchesSessionCommands(t *testing.T) {
 					t.Fatalf("decode params: %v", err)
 				}
 				for key, want := range tc.args {
-					if params[key] != want {
+					if !reflect.DeepEqual(params[key], want) {
 						t.Fatalf("unexpected %s: got %#v want %#v", key, params[key], want)
 					}
 				}

@@ -71,14 +71,14 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 				"cursor":      map[string]any{"type": "boolean", "required": false},
 				"compact":     map[string]any{"type": "boolean", "required": false},
 				"depth":       map[string]any{"type": "number", "required": false},
-"selector":    map[string]any{"type": "string", "required": false},
-				"mode":       map[string]any{"type": "string", "required": false, "description": "Semantic filter: form, dialog, navigation, headings, visible-only"},
-		},
-		Examples: []string{
-			`{"command":"snapshot"}`,
-			`{"command":"snapshot","args":{"selector":"main","depth":3}}`,
-			`{"command":"snapshot","args":{"mode":"form"}}`,
-		},
+				"selector":    map[string]any{"type": "string", "required": false},
+				"mode":        map[string]any{"type": "string", "required": false, "description": "Semantic filter: form, dialog, navigation, headings, visible-only"},
+			},
+			Examples: []string{
+				`{"command":"snapshot"}`,
+				`{"command":"snapshot","args":{"selector":"main","depth":3}}`,
+				`{"command":"snapshot","args":{"mode":"form"}}`,
+			},
 		},
 		{
 			Command:         "snapshot_diff",
@@ -489,6 +489,36 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 			Examples: []string{
 				`{"command":"settle","args":{}}`,
 				`{"command":"settle","args":{"timeout_ms":3000,"check_focus_stability":true}}`,
+			},
+		},
+		{
+			Command:         "analyze_form",
+			Summary:         "Analyze form fields and structure on the current page",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "analyze-form",
+			Params: map[string]any{
+				"selector": map[string]any{"type": "string", "required": false},
+			},
+			Examples: []string{
+				`{"command":"analyze-form","args":{}}`,
+				`{"command":"analyze-form","args":{"selector":"#login"}}`,
+			},
+		},
+		{
+			Command:         "fill_form",
+			Summary:         "Fill form fields by label/name/placeholder and optionally submit",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "fill-form",
+			Params: map[string]any{
+				"values":   map[string]any{"type": "object", "required": true},
+				"selector": map[string]any{"type": "string", "required": false},
+				"submit":   map[string]any{"type": "boolean", "required": false},
+			},
+			Examples: []string{
+				`{"command":"fill-form","args":{"values":{"Email":"a@b.com","Password":"***"}}}`,
+				`{"command":"fill-form","args":{"selector":"#signup","values":{"Country":"DE"},"submit":true}}`,
 			},
 		},
 	}

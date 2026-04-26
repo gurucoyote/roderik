@@ -50,6 +50,8 @@ func TestRunMCPAgentHelpToolListsCommands(t *testing.T) {
 	foundCaptureMarkdown := false
 	foundCaptureScreenshot := false
 	foundCapturePDF := false
+	foundAnalyzeForm := false
+	foundFillForm := false
 	foundToMarkdown := false
 	for _, command := range payload.Commands {
 		if command.Command == "click" {
@@ -124,6 +126,12 @@ func TestRunMCPAgentHelpToolListsCommands(t *testing.T) {
 		if command.Command == "to_markdown" {
 			foundToMarkdown = true
 		}
+		if command.Command == "analyze_form" {
+			foundAnalyzeForm = true
+		}
+		if command.Command == "fill_form" {
+			foundFillForm = true
+		}
 	}
 	if !foundClick {
 		t.Fatalf("expected click command in registry")
@@ -193,6 +201,12 @@ func TestRunMCPAgentHelpToolListsCommands(t *testing.T) {
 	}
 	if !foundCapturePDF {
 		t.Fatalf("expected capture_pdf command in registry")
+	}
+	if !foundAnalyzeForm {
+		t.Fatalf("expected analyze_form command in registry")
+	}
+	if !foundFillForm {
+		t.Fatalf("expected fill_form command in registry")
 	}
 	if foundToMarkdown {
 		t.Fatalf("did not expect to_markdown command in command-bus registry")
