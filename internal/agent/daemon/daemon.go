@@ -70,6 +70,8 @@ var (
 		_, err := browser.Timeout(2 * time.Second).Version()
 		return err
 	}
+	daemonEnsureMutationCounter = ensureMutationCounter
+	daemonReadSettleState       = readSettleState
 )
 
 type Config struct {
@@ -1818,8 +1820,8 @@ func handleAnalyzeForm(ctx context.Context, req protocol.Request, session *Sessi
 	}
 
 	return successResponseWithRefs(req.ID, session, map[string]any{
-		"forms":       result.Forms,
-		"form_count":  result.FormCount,
+		"forms":      result.Forms,
+		"form_count": result.FormCount,
 	})
 }
 

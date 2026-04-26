@@ -93,7 +93,7 @@ func ensureMutationCounter(ctx context.Context, page *rod.Page) error {
 }
 
 type settleState struct {
-	MutationCount  float64 `json:"mutationCount"`
+	MutationCount   float64 `json:"mutationCount"`
 	FocusDescriptor string  `json:"focusDescriptor"`
 }
 
@@ -120,7 +120,7 @@ func SettleAfterAction(ctx context.Context, page *rod.Page, opts SettleOptions) 
 	}
 	checkFocus := opts.CheckFocusStability
 
-	if err := ensureMutationCounter(ctx, page); err != nil {
+	if err := daemonEnsureMutationCounter(ctx, page); err != nil {
 		return SettleResult{Mode: "adaptive", Ms: 0, Reason: "observer_install_failed", Polls: 0}
 	}
 
@@ -133,7 +133,7 @@ func SettleAfterAction(ctx context.Context, page *rod.Page, opts SettleOptions) 
 	activeQuietWindowMs := quietWindowMs
 
 	// Read initial state
-	state := readSettleState(page, checkFocus)
+	state := daemonReadSettleState(page, checkFocus)
 	previousMutationCount = state.MutationCount
 	previousFocus = state.FocusDescriptor
 	lastActivity = start
@@ -155,7 +155,7 @@ func SettleAfterAction(ctx context.Context, page *rod.Page, opts SettleOptions) 
 		polls++
 		now := time.Now()
 
-		state := readSettleState(page, checkFocus)
+		state := daemonReadSettleState(page, checkFocus)
 
 		if state.MutationCount > previousMutationCount {
 			totalMutationsSeen += state.MutationCount - previousMutationCount
