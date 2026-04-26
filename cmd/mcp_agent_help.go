@@ -501,8 +501,8 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 				"selector": map[string]any{"type": "string", "required": false},
 			},
 			Examples: []string{
-				`{"command":"analyze-form","args":{}}`,
-				`{"command":"analyze-form","args":{"selector":"#login"}}`,
+				`{"command":"analyze_form","args":{}}`,
+				`{"command":"analyze_form","args":{"selector":"#login"}}`,
 			},
 		},
 		{
@@ -517,8 +517,8 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 				"submit":   map[string]any{"type": "boolean", "required": false},
 			},
 			Examples: []string{
-				`{"command":"fill-form","args":{"values":{"Email":"a@b.com","Password":"***"}}}`,
-				`{"command":"fill-form","args":{"selector":"#signup","values":{"Country":"DE"},"submit":true}}`,
+				`{"command":"fill_form","args":{"values":{"Email":"a@b.com","Password": "***"}}}`,
+				`{"command":"fill_form","args":{"selector":"#signup","values":{"Country":"DE"},"submit":true}}`,
 			},
 		},
 	}
@@ -542,7 +542,7 @@ func findMCPAgentCommand(command string) (mcpAgentCommandCapability, bool) {
 }
 
 func runMCPAgentHelpTool(args map[string]any) (string, error) {
-	command := strings.TrimSpace(stringArgFromAny(args["command"]))
+	command := normalizeMCPAgentCommandName(stringArgFromAny(args["command"]))
 	payload := map[string]any{
 		"interface": "agent_help",
 	}

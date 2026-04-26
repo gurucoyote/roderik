@@ -232,3 +232,32 @@ func TestRunMCPAgentHelpToolRejectsUnknownCommand(t *testing.T) {
 		t.Fatalf("expected unknown command error, got %v", err)
 	}
 }
+
+func TestRunMCPAgentHelpToolNormalizesHyphenToUnderscore(t *testing.T) {
+	// agent_help should accept "analyze-form" same as "analyze_form"
+	out, err := runMCPAgentHelpTool(map[string]any{"command": "analyze-form"})
+	if err != nil {
+		t.Fatalf("expected analyze-form alias to resolve, got error: %v", err)
+	}
+	if !strings.Contains(out, `"command": "analyze_form"`) {
+		t.Fatalf("expected canonical analyze_form in payload, got %q", out)
+	}
+
+	out2, err2 := runMCPAgentHelpTool(map[string]any{"command": "fill-form"})
+	if err2 != nil {
+		t.Fatalf("expected fill-form alias to resolve, got error: %v", err2)
+	}
+	if !strings.Contains(out2, `"command": "fill_form"`) {
+		t.Fatalf("expected canonical fill_form in payload, got %q", out2)
+	}
+}
+
+func TestRunMCPAgentHelpToolUnderscoreCommandWorks(t *testing.T) {
+	out, err := runMCPAgentHelpTool(map[string]any{"command": "analyze_form"})
+	if err != nil {
+		t.Fatalf("expected analyze_form to resolve, got error: %v", err)
+	}
+	if !strings.Contains(out, `"command": "analyze_form"`) {
+		t.Fatalf("expected analyze_form in payload, got %q", out)
+	}
+}
