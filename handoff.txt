@@ -1,40 +1,187 @@
-Handoff Summary
+# Roderik Anti-Bot SPA Form Fill — Handoff
 
-Goal: keep the split MCP setup and desktop interactive automation docs aligned with the code that is now working.
+Stand: 28.06.2026
 
-Current Architecture
-- MCP is split into dedicated server commands:
-  - `roderik mcp-headless`
-  - `roderik.exe mcp-desktop`
-- The compatibility `roderik mcp` command starts the headless server.
-- Dedicated MCP servers are single-backend. Do not pass backend/session override args through `agent_run`.
-- In production, MCP browser commands still route through the client/daemon transport, so debugging must consider both the MCP process and any resident `agent-daemon`.
+## Ziel
 
-Key Learnings
-- MCP over stdio is session-scoped, not daemon-persistent. The hosting client can close the transport at any time.
-- A fresh MCP process can still reconnect to an old resident daemon, so binary reload alone is not always enough when behavior looks stale.
-- Windows desktop snapshot failures were not a Rod crash; the main hard failure was our own mutex bug in `internal/agent/daemon.ensureBrowser`.
+Screenreader-gestütztes Ausfüllen von JavaScript-lastigen SPA-Formularen (z.B. Interrail Global Pass Buchung) über Roderiks MCP-Desktop-Mode mit Windows Chrome.
 
-What Was Fixed
-- Split MCP server flow is documented and enforced as single-backend.
-- Desktop MCP default profile is pinned to `Roderik`.
-- Client startup is single-flight per session, preventing duplicate daemon autostarts under retry pressure.
-- Daemon crash output is redirected into the daemon log file.
-- Desktop snapshot retry/rebind is bounded instead of hanging indefinitely.
-- Desktop AX snapshot now prefers `AccessibilityGetFullAXTree` first, which restored live snapshot reliability on attached Windows Chrome.
+## Was gebaut wurde
 
-Verified Live Baseline
-- `run_js` works on `mcp-desktop`.
-- `get_html` works on `mcp-desktop`.
-- navigation roundtrip works on the visible Windows Chrome page.
-- `snapshot` works again on the live desktop page.
-- Manual navigation in the shared GUI window is visible to the agent after a fresh start.
+### 1. analyze_form mit Bounding-Box-Koordinaten
 
-Known Caveats
-- Windows fixed session port binding can fail with a socket access-rights error; the daemon falls back to a dynamic localhost port via port file and still works.
-- Broader desktop command coverage beyond `run_js`, `get_html`, navigation, and `snapshot` was not exhaustively re-validated in this pass.
+Datei: `internal/agent/forms/analyze.go`
 
-Recommended Debug Order
-1. Confirm the correct MCP server is running (`mcp-headless` vs `mcp-desktop`).
-2. Check whether a resident `agent-daemon` from an older build is still serving the session.
-3. Inspect the daemon log before assuming the MCP stdio layer is the root cause.
+- `Field`-Struct um `X, Y, Width, Height float64` erweitert
+- `SubmitButton`-Struct um `X, Y, Width, Height float64` erweitert
+- AnalyzeScript komplett auf ES5 umgeschrieben (keine Arrow-Functions, kein Object.assign — die Interrail-Seite patcht `Function.prototype.apply` was alle ES6-Features sprengt)
+- Zwei neue Button-Scans:
+  - Form-interne Buttons ohne `type="submit"` (fängt "+" / "-" Traveller-Buttons)
+  - Orphan-Buttons außerhalb von Forms (Cookie-Banner, Navigation, "Add to cart")
+- Alle Elemente liefern `getBoundingClientRect()`-Koordinaten für CDP mouse_click
+
+### 2. Raw Runtime.evaluate statt page.Eval()
+
+Datei: `internal/agent/daemon/daemon.go`
+
+Drei Handler umgebaut (`handleEvaluate`, `handleAnalyzeForm`, `handleFillForm`):
+
+Vorher:
+```go
+res, err := page.Eval(script)
+// res.Value.Val() → nutzt intern .apply() → CRASH
+```
+
+Nachher:
+```go
+evalRes, err := proto.RuntimeEvaluate{
+    Expression:    script,
+    ReturnByValue: true,
+    Timeout:       30000,  // Millisekunden!
+}.Call(page)
+// evalRes.Result.Value → direkt JSON, kein .apply()
+```
+
+**PITFALL**: `Timeout` ist in Millisekunden, nicht Sekunden. Wert 30 = 30ms → timeout. Muss 30000 sein.
+
+### 3. Daemon-Start im WSL-Desktop-Mode
+
+```bash
+RODERIK_DESKTOP_NO_WINDOWS_DELEGATE=1 ./roderik_linux agent-daemon \
+  --session mcp-desktop --desktop
+```
+
+Ohne `RODERIK_DESKTOP_NO_WINDOWS_DELEGATE=1` versucht der Daemon `roderik.exe` (Windows-Binary) zu starten, was auf Alpine/Musl scheitert. Mit der Env-Variable verbindet der Linux-Binary direkt per TCP zu Chrome (WSL Mirrored Networking teilt localhost).
+
+**Der Daemon startet Chrome selbst** mit einem eigenen Profil (`Roderik-mcp-desktop`). Manuelles Vorstarten von Chrome ist NICHT nötig. Der Daemon:
+1. Probt erst `DevToolsActivePort` aus dem Profil (30s Timeout für stale ports)
+2. Wenn nichts antwortet: startet `chrome.exe` mit `--remote-debugging-port=0` (Auto-Port)
+3. Liest den zugewiesenen Port aus der Profil-Datei
+4. Verbindet sich per WebSocket
+
+Erster `load_url`-Befehl kann daher bis zu 90s dauern (stale port probing + Chrome-Start).
+
+## Test-Skripte
+
+- `/tmp/test_roderik3.py` — erster erfolgreicher MCP-Test
+- `/tmp/test_roderik5.py` — analyze_form + mouse_click Test
+- `/tmp/test_roderik6.py` — Minimal-JS-Test (entdeckte das .apply-Trap)
+- `/tmp/interrail_v2.py` — vollständiger Flow-Test (letzte Version)
+
+## Was funktioniert (Proof of Concept)
+
+1. **analyze_form mit Koordinaten**: Liefert alle Formularfelder, Buttons und deren Pixel-Positionen. Auch auf Seiten mit extremen Anti-Bot-Maßnahmen (Interrail patches Function.prototype.apply).
+
+2. **mouse_click auf Koordinaten**: CDP `Input.dispatchMouseEvent` feuert trusted Browser-Events. Kein JS-Eval nötig.
+
+3. **Button-Discovery**: Findet "+" und "-" Traveller-Buttons, Cookie-Buttons, "Add to cart"-Buttons, Navigation — alle mit Koordinaten.
+
+4. **Raw Runtime.evaluate**: Umgeht das `.apply`-Trap erfolgreich. JS-Expressions werden direkt per CDP ausgeführt, Return-Value als JSON zurückgegeben.
+
+## Was NOCH NICHT funktioniert
+
+### Problem 1: mouse_click triggert React-Handler nicht zuverlässig
+
+Die SPA (React) reagiert nicht auf CDP-Mausklicks. Mögliche Ursachen:
+
+a) **Element nicht im Viewport**: `getBoundingClientRect()` liefert Koordinaten relativ zum Viewport. Wenn das Element außerhalb des sichtbaren Bereichs ist, kann der Klick ins Leere gehen. Fix: Vor dem Klick `scrollIntoView()` oder per CDP scrollen.
+
+b) **React Synthetic Events**: React nutzt eigene Event-Delegation. CDP `Input.dispatchMouseEvent` feuert native DOM-Events, die React normalerweise abfängt. Aber wenn die Seite zusätzliche Checks auf `event.isTrusted` macht (was bei CDP TRUE ist!), sollte es funktionieren. Zu prüfen: ob der Klick überhaupt das richtige DOM-Element trifft. `DOM.getNodeForLocation(x, y)` nutzen zum Verifizieren.
+
+c) **Cloudflare/PerimeterX**: Die Seite könnte zusätzliche Scripts laden die Event-Listener patchen oder blocken. Check: `Runtime.evaluate("document.querySelector('...').click()")` als Fallback für Seiten die CDP-Klicks blocken (funktioniert aber NUR wenn `.apply` NICHT gepatcht ist).
+
+d) **Race condition**: Die SPA rendert asynchron. Zwischen analyze_form und mouse_click kann sich das DOM geändert haben. Fix: Nach jeder Aktion `settle`-Kommando nutzen (wartet auf DOM-Stabilität), dann erneut `analyze_form`.
+
+### Problem 2: Kein Feedback ob Klick erfolgreich war
+
+`mouse_click` returned nur die Koordinaten. Es gibt keine Bestätigung dass der Klick eine DOM-Änderung ausgelöst hat.
+
+Lösungsansätze:
+- Nach jedem Klick: `get` mit `field: "url"` prüfen ob Navigation stattfand
+- `settle`-Kommando nach Klick um DOM-Änderungen abzuwarten
+- `analyze_form` nach Klick um neue Buttons/Felder zu sehen
+
+### Problem 3: fill_form nutzt page.Eval()
+
+`handleFillForm` ist zwar auf `proto.RuntimeEvaluate` umgebaut, aber das JS im FillScript (`el.value = val`, `el.dispatchEvent(...)`) erzeugt `isTrusted: false` Events. Von SPAs mit strikten Anti-Bot-Checks wird das geblockt.
+
+Alternative: `fill`-Kommando (daemon action `fill`) nutzt `el.Input(text)` → CDP `Input.insertText` → trusted. ABER: `fill` braucht einen Target-Selector oder @ref, den `fill_form` automatisch findet. Workflow müsste sein:
+1. `analyze_form` → Feld-Selector + Koordinaten
+2. `mouse_click` auf Feldmitte → Fokus setzen  
+3. `fill` mit Selector + Text → CDP trusted input
+
+### Problem 4: analyze_form Timeout
+
+Auf langsamen Seiten kann die JS-Ausführung 30s+ dauern (aktuelles Limit: 30000ms in `proto.RuntimeEvaluate`). Bei Timeout: Timeout erhöhen (max 60000ms = 60s laut CDP-Spec) oder `wait`-Kommando mit `load: "networkidle"` vor analyze_form nutzen.
+
+## Nächste Schritte (priorisiert)
+
+### P0 — Event-Feedback
+- `mouse_click`-Response um Erfolgsindikator erweitern (z.B. Ziel-Element-Tag-Name aus `DOM.getNodeForLocation`)
+- Nach jedem Klick URL-Change prüfen
+
+### P1 — Scroll-into-View vor Klick
+- Vor mouse_click: `Runtime.evaluate("document.querySelector('SEL').scrollIntoView({block:'center'})")` 
+- Oder: CDP `Input.dispatchMouseEvent` mit `type: "mouseWheel"` zum Scrollen
+- Oder als Daemon-Action: `scroll-into-view` Kommando
+
+### P2 — Keyboard-Navigation als Fallback
+Wenn Mausklicks nicht funktionieren:
+- `press` mit Tab durch Felder navigieren
+- `press` mit Enter zum Aktivieren
+- `type` zum Text eingeben  
+Das simuliert echte Tastatureingabe (trusted CDP events) und ist schwerer zu detektieren als Mausklicks.
+
+### P3 — fill_form auf CDP-Input umbauen
+- Statt JS `el.value = val` → für jedes Feld: `mouse_click` (Fokus) + `fill` (CDP Input.insertText)
+- Bei Select-Feldern: `mouse_click` zum Öffnen + `press` mit Pfeiltasten + Enter
+
+### P4 — Robustheit
+- Retry-Logik bei fehlgeschlagenen Klicks
+- DOM-Change-Detection zwischen Aktionen
+- Screenshot-Vergleich vor/nach Klick
+
+## Neue Bugs (29.06.2026 — Interaktive Browser-Session)
+
+## Evaluate-Timeout auf YouTube SPA (GEFIXT 29.06.2026)
+
+`handlePress`, `handleEvaluate` und `handleOpen` hatten keinen `reboundDesktopPage`-Fallback. Bei transienten CDP-Fehlern (stale Page-Referenz nach SPA-Navigation) gaben sie sofort auf.
+
+Fix: Alle drei Handler rufen jetzt `reboundDesktopPage` bei `isDesktopTransientError`, genau wie `handleContent` und `handleFindBest` es bereits taten. Rebound holt eine frische Page vom Browser und wiederholt den Befehl.
+
+Code: `internal/agent/daemon/daemon.go` — `handlePress` (~Zeile 1276), `handleEvaluate` (~Zeile 1638), `handleOpen` (~Zeile 990)
+
+### Separate Chrome-Fenster nicht möglich
+
+- `window.open()` per evaluate wird von Chrome-Popup-Blocker unterdrückt
+- Separate Daemon-Sessions mit gleichem Profil scheitern an Chrome-Profil-Lock
+- Einziger Weg: Mehrere Daemons mit unterschiedlichen Profilen (dann aber ohne geteilte Logins)
+
+## Verwandte Dateien
+
+- `/root/aila/martin-texte/HelenAndRobinHandfasting/interrail-buchung-agent-anleitung.md` — Detaillierte Kaufanleitung
+- `/root/aila/martin-texte/HelenAndRobinHandfasting/Planung.md` — Reiseplanung mit konkreten Daten
+- `/root/roderik/docs/gsd-browser-adoption-roadmap.md` — Roderik-Roadmap (analyze-form + fill-form = Tickets C+D)
+
+## Wichtige Kommandos
+
+```bash
+# Build
+cd /root/roderik && go build -o roderik_linux .
+
+# Daemon starten (Desktop-Mode, kein Windows-Delegat)
+RODERIK_DESKTOP_NO_WINDOWS_DELEGATE=1 ./roderik_linux agent-daemon \
+  --session mcp-desktop --desktop 2>/tmp/roderik.log
+
+# Chrome killen (nach Tests)
+/mnt/c/Windows/System32/taskkill.exe /F /IM chrome.exe
+
+# MCP-Befehle (über Python-Testskript)
+load_url     → navigieren
+analyze_form → Felder + Buttons mit Koordinaten
+mouse_click  → CDP trusted Klick auf (x,y)
+fill         → CDP trusted Texteingabe
+run_js       → JS per raw Runtime.evaluate
+settle       → Warten auf DOM-Stabilität
+get          → URL/Title abfragen
+```

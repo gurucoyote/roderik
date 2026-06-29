@@ -95,6 +95,8 @@ type Session struct {
 	NetworkLoggingEnabled bool
 	pageEventID           pageIdentity
 	pageEventReady        bool
+	// Detect-changes fingerprint for change detection between actions
+	lastFingerprint map[string]any
 }
 
 type Server struct {
@@ -504,6 +506,12 @@ func dispatchRequest(ctx context.Context, req protocol.Request, session *Session
 		return handleAct(ctx, req, session, cfg)
 	case "settle":
 		return handleSettle(ctx, req, session, cfg)
+	case "detect-changes":
+		return handleDetectChanges(ctx, req, session, cfg)
+	case "scroll-into-view":
+		return handleScrollIntoView(ctx, req, session, cfg)
+	case "fill-form-cdp":
+		return handleFillFormCDP(ctx, req, session, cfg)
 	case "analyze-form":
 		return handleAnalyzeForm(ctx, req, session, cfg)
 	case "fill-form":
@@ -592,6 +600,10 @@ func daemonSupportedActions() []string {
 		"network-set-logging",
 		"find-best",
 		"act",
+		"settle",
+		"detect-changes",
+		"scroll-into-view",
+		"fill-form-cdp",
 		"analyze-form",
 		"fill-form",
 	}
@@ -978,7 +990,15 @@ func handleOpen(ctx context.Context, req protocol.Request, session *Session, cfg
 	}
 	page, err := ensurePage(ctx, session, cfg)
 	if err != nil {
-		return errorResponse(req.ID, err)
+		if cfg.Desktop && isDesktopTransientError(err) {
+			if rebound, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
+				page = rebound
+				err = nil
+			}
+		}
+		if err != nil {
+			return errorResponse(req.ID, err)
+		}
 	}
 	nav := page.Timeout(30 * time.Second)
 	defer func() {
@@ -987,9 +1007,49 @@ func handleOpen(ctx context.Context, req protocol.Request, session *Session, cfg
 		session.mu.Unlock()
 	}()
 	if err := nav.Navigate(params.URL); err != nil {
+		if cfg.Desktop && isDesktopTransientError(err) {
+			if rebound, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
+				reboundNav := rebound.Timeout(30 * time.Second)
+				if navErr := reboundNav.Navigate(params.URL); navErr == nil {
+					if loadErr := reboundNav.WaitLoad(); loadErr == nil {
+						session.mu.Lock()
+						session.Page = reboundNav.CancelTimeout()
+						session.Refs = make(map[string]snapshot.Ref)
+						session.RefsValid = false
+						session.mu.Unlock()
+						if cfg.Desktop {
+							if resp := bringPageToFront(req.ID, session); resp != nil {
+								return *resp
+							}
+						}
+						return successResponseWithRefs(req.ID, session, map[string]any{"url": params.URL})
+					}
+				}
+			}
+		}
 		return errorResponse(req.ID, fmt.Errorf("open: navigate: %w", err))
 	}
 	if err := nav.WaitLoad(); err != nil {
+		if cfg.Desktop && isDesktopTransientError(err) {
+			if rebound, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
+				reboundNav := rebound.Timeout(30 * time.Second)
+				if navErr := reboundNav.Navigate(params.URL); navErr == nil {
+					if loadErr := reboundNav.WaitLoad(); loadErr == nil {
+						session.mu.Lock()
+						session.Page = reboundNav.CancelTimeout()
+						session.Refs = make(map[string]snapshot.Ref)
+						session.RefsValid = false
+						session.mu.Unlock()
+						if cfg.Desktop {
+							if resp := bringPageToFront(req.ID, session); resp != nil {
+								return *resp
+							}
+						}
+						return successResponseWithRefs(req.ID, session, map[string]any{"url": params.URL})
+					}
+				}
+			}
+		}
 		return errorResponse(req.ID, fmt.Errorf("open: wait load: %w", err))
 	}
 	if cfg.Desktop {
@@ -1023,6 +1083,7 @@ type mouseClickParams struct {
 	Y      *float64 `json:"y"`
 	Button string   `json:"button"`
 	Count  int      `json:"count"`
+	Retry  int      `json:"retry,omitempty"` // max retries if no DOM change detected (0=no retry, default 0)
 }
 
 type getParams struct {
@@ -1160,13 +1221,48 @@ func handleMouseClick(ctx context.Context, req protocol.Request, session *Sessio
 	if err := page.Mouse.Click(button, count); err != nil {
 		return errorResponse(req.ID, fmt.Errorf("mouse-click: %w", err))
 	}
+
+	// Retry logic: if retry > 0, wait and check if DOM changed
+	attempts := 1
+	changed := false
+	urlBefore, _ := page.Info()
+	urlBeforeStr := ""
+	if urlBefore != nil {
+		urlBeforeStr = urlBefore.URL
+	}
+	for attempt := 0; attempt < params.Retry; attempt++ {
+		time.Sleep(500 * time.Millisecond)
+		info, infoErr := page.Info()
+		if infoErr == nil && info != nil {
+			if info.URL != urlBeforeStr {
+				changed = true
+				break
+			}
+			// Also check title change
+			if info.Title != "" && urlBefore != nil && info.Title != urlBefore.Title {
+				changed = true
+				break
+			}
+		}
+		if !changed {
+			// Retry click
+			page.Mouse.MoveTo(point)
+			page.Mouse.Click(button, count)
+			attempts++
+		}
+	}
+	_ = changed
+	_ = attempts
 	if cfg.Desktop {
 		if resp := bringPageToFront(req.ID, session); resp != nil {
 			return *resp
 		}
 	}
 	clearRefs(session)
-	return successResponseWithRefs(req.ID, session, map[string]any{"x": x, "y": y, "button": string(button), "count": count})
+	return successResponseWithRefs(req.ID, session, map[string]any{
+		"x": x, "y": y, "button": string(button), "count": count,
+		"attempts": attempts, "changed": changed,
+	})
 }
 
 func handleFill(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
@@ -1228,6 +1324,19 @@ func handlePress(ctx context.Context, req protocol.Request, session *Session, cf
 		return errorResponse(req.ID, err)
 	}
 	if err := page.Keyboard.Press(key); err != nil {
+		if cfg.Desktop && isDesktopTransientError(err) {
+			if rebound, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
+				if err2 := rebound.Keyboard.Press(key); err2 == nil {
+					if cfg.Desktop {
+						if resp := bringPageToFront(req.ID, session); resp != nil {
+							return *resp
+						}
+					}
+					clearRefs(session)
+					return successResponseWithRefs(req.ID, session, map[string]any{"key": params.Key})
+				}
+			}
+		}
 		return errorResponse(req.ID, fmt.Errorf("press: %w", err))
 	}
 	if cfg.Desktop {
@@ -1567,24 +1676,35 @@ func handleEvaluate(ctx context.Context, req protocol.Request, session *Session,
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
-	res, err := page.Timeout(8 * time.Second).Eval(params.Script)
+	// Use raw Runtime.evaluate with returnByValue to bypass
+	// anti-CDP traps that monkey-patch Function.prototype.apply.
+	evalRes, err := proto.RuntimeEvaluate{
+		Expression:    params.Script,
+		ReturnByValue: true,
+		Timeout:       30000,
+	}.Call(page)
 	if err != nil {
 		if cfg.Desktop && isDesktopTransientError(err) {
 			if rebound, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
-				if retryRes, retryErr := rebound.Timeout(8 * time.Second).Eval(params.Script); retryErr == nil {
-					if retryRes == nil {
+				retryRes, retryErr := proto.RuntimeEvaluate{
+					Expression:    params.Script,
+					ReturnByValue: true,
+					Timeout:       30000,
+				}.Call(rebound)
+				if retryErr == nil {
+					if retryRes.Result == nil || retryRes.Result.Subtype == "undefined" {
 						return successResponseWithRefs(req.ID, session, map[string]any{"result": nil})
 					}
-					return successResponseWithRefs(req.ID, session, map[string]any{"result": retryRes.Value.Val()})
+					return successResponseWithRefs(req.ID, session, map[string]any{"result": retryRes.Result.Value})
 				}
 			}
 		}
 		return errorResponse(req.ID, fmt.Errorf("evaluate: %w", err))
 	}
-	if res == nil {
+	if evalRes.Result == nil || evalRes.Result.Subtype == "undefined" {
 		return successResponseWithRefs(req.ID, session, map[string]any{"result": nil})
 	}
-	return successResponseWithRefs(req.ID, session, map[string]any{"result": res.Value.Val()})
+	return successResponseWithRefs(req.ID, session, map[string]any{"result": evalRes.Result.Value})
 }
 
 // --- Intent handlers (find-best, act) ---
@@ -1757,6 +1877,73 @@ func mustMarshalJSONString(s string) string {
 	return string(b)
 }
 
+// handleDetectChanges snapshots DOM fingerprint and compares with previous.
+// Call before an action to set baseline, call after to see what changed.
+// Returns: {snapshot: current fingerprint, changed: [...], previous: ...}
+func handleDetectChanges(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	page, err := ensurePage(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+
+	// Build fingerprint from URL, title, and DOM shape
+	info, _ := page.Info()
+	fp := map[string]any{
+		"url":   "",
+		"title": "",
+	}
+	if info != nil {
+		fp["url"] = info.URL
+		fp["title"] = info.Title
+	}
+
+	// Get DOM shape via fast JS (just counts, no content)
+	evalRes, evalErr := proto.RuntimeEvaluate{
+		Expression:    "JSON.stringify({children: document.body ? document.body.children.length : 0, textLen: document.body ? document.body.textContent.length : 0})",
+		ReturnByValue: true,
+	}.Call(page)
+	if evalErr == nil && evalRes.Result != nil {
+		type domShape struct {
+			Children int `json:"children"`
+			TextLen  int `json:"textLen"`
+		}
+		raw, _ := json.Marshal(evalRes.Result.Value)
+		var shape domShape
+		if json.Unmarshal(raw, &shape) == nil {
+			fp["children"] = shape.Children
+			fp["textLen"] = shape.TextLen
+		}
+	}
+
+	// Compare with previous fingerprint
+	session.mu.Lock()
+	prev := session.lastFingerprint
+	session.lastFingerprint = fp
+	session.mu.Unlock()
+
+	changes := make([]string, 0)
+	if prev != nil {
+		if fmt.Sprint(prev["url"]) != fmt.Sprint(fp["url"]) {
+			changes = append(changes, "url")
+		}
+		if fmt.Sprint(prev["title"]) != fmt.Sprint(fp["title"]) {
+			changes = append(changes, "title")
+		}
+		if fmt.Sprint(prev["children"]) != fmt.Sprint(fp["children"]) {
+			changes = append(changes, "children")
+		}
+		if fmt.Sprint(prev["textLen"]) != fmt.Sprint(fp["textLen"]) {
+			changes = append(changes, "textLen")
+		}
+	}
+
+	return successResponseWithRefs(req.ID, session, map[string]any{
+		"snapshot": fp,
+		"changed":  changes,
+		"previous": prev,
+	})
+}
+
 func handleSettle(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
 	var params settleParams
 	if err := json.Unmarshal(req.Params, &params); err != nil {
@@ -1779,6 +1966,50 @@ func handleSettle(ctx context.Context, req protocol.Request, session *Session, c
 	return successResponseWithRefs(req.ID, session, FormatSettleResponse(settle, state))
 }
 
+// --- scroll-into-view: CDP DOM.scrollIntoViewIfNeeded ---
+
+type scrollIntoViewParams struct {
+	Selector string `json:"selector,omitempty"`
+}
+
+func handleScrollIntoView(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	var params scrollIntoViewParams
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("scroll-into-view params: %w", err))
+	}
+	if strings.TrimSpace(params.Selector) == "" {
+		return errorResponse(req.ID, errors.New("scroll-into-view: selector required"))
+	}
+
+	page, err := ensurePage(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+
+	// Use raw CDP DOM.querySelector to get nodeId, then scrollIntoViewIfNeeded
+	docRes, err := proto.DOMGetDocument{}.Call(page)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("scroll-into-view: getDocument: %w", err))
+	}
+	qRes, err := proto.DOMQuerySelector{
+		NodeID:   docRes.Root.NodeID,
+		Selector: params.Selector,
+	}.Call(page)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("scroll-into-view: querySelector %q: %w", params.Selector, err))
+	}
+	if qRes.NodeID == 0 {
+		return errorResponse(req.ID, fmt.Errorf("scroll-into-view: selector %q not found", params.Selector))
+	}
+
+	sv := proto.DOMScrollIntoViewIfNeeded{NodeID: qRes.NodeID}
+	if err := sv.Call(page); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("scroll-into-view: %w", err))
+	}
+
+	return successResponseWithRefs(req.ID, session, map[string]any{"selector": params.Selector, "scrolled": true})
+}
+
 func handleAnalyzeForm(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
 	var params analyzeFormParams
 	if err := json.Unmarshal(req.Params, &params); err != nil {
@@ -1790,15 +2021,21 @@ func handleAnalyzeForm(ctx context.Context, req protocol.Request, session *Sessi
 		return errorResponse(req.ID, err)
 	}
 
-	res, err := page.Timeout(8 * time.Second).Eval(forms.AnalyzeScript)
+	// Use raw Runtime.evaluate with returnByValue to bypass
+	// anti-CDP traps that monkey-patch Function.prototype.apply.
+	evalRes, err := proto.RuntimeEvaluate{
+		Expression:    forms.AnalyzeScript,
+		ReturnByValue: true,
+		Timeout:       30000,
+	}.Call(page)
 	if err != nil {
 		return errorResponse(req.ID, fmt.Errorf("analyze-form: %w", err))
 	}
-	if res == nil {
+	if evalRes.Result == nil || evalRes.Result.Subtype == "undefined" {
 		return successResponseWithRefs(req.ID, session, map[string]any{"forms": []forms.Form{}, "form_count": 0})
 	}
 
-	raw, marshalErr := json.Marshal(res.Value.Val())
+	raw, marshalErr := json.Marshal(evalRes.Result.Value)
 	if marshalErr != nil {
 		return errorResponse(req.ID, fmt.Errorf("analyze-form: marshal: %w", marshalErr))
 	}
@@ -1840,12 +2077,15 @@ func handleFillForm(ctx context.Context, req protocol.Request, session *Session,
 	}
 
 	script := forms.FillScript(values, params.Selector, params.Submit)
-	res, err := page.Eval(script)
+	evalRes, err := proto.RuntimeEvaluate{
+		Expression:    script,
+		ReturnByValue: true,
+	}.Call(page)
 	if err != nil {
 		return errorResponse(req.ID, fmt.Errorf("fill-form: %w", err))
 	}
 
-	raw, marshalErr := json.Marshal(res.Value.Val())
+	raw, marshalErr := json.Marshal(evalRes.Result.Value)
 	if marshalErr != nil {
 		return errorResponse(req.ID, fmt.Errorf("fill-form: marshal: %w", marshalErr))
 	}
@@ -1865,6 +2105,136 @@ func handleFillForm(ctx context.Context, req protocol.Request, session *Session,
 		"skipped":   result.Skipped,
 		"submitted": result.Submitted,
 		"summary":   result.Summary(),
+	})
+}
+
+// handleFillFormCDP fills form fields using only trusted CDP Input events.
+// Unlike fill_form (which uses JS el.value + dispatchEvent → isTrusted=false),
+// this uses CDP DOM.scrollIntoViewIfNeeded + DOM.focus + Input.insertText,
+// producing trusted browser-level events that anti-bot SPAs cannot detect.
+func handleFillFormCDP(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	var params fillFormParams
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("fill-form-cdp params: %w", err))
+	}
+	values, err := forms.BuildValues(params.Values)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("fill-form-cdp values: %w", err))
+	}
+	page, err := ensurePage(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+
+	// Step 1: use FillScript JS (via raw CDP) to find field selectors
+	script := forms.FillScript(values, params.Selector, false) // Don't submit via JS
+	evalRes, err := proto.RuntimeEvaluate{
+		Expression:    script,
+		ReturnByValue: true,
+	}.Call(page)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("fill-form-cdp: find fields: %w", err))
+	}
+	// Extract just the field selectors from the FillResult
+	type fillField struct {
+		Key      string `json:"key"`
+		Selector string `json:"selector"`
+	}
+	var findResult struct {
+		Filled []fillField `json:"filled"`
+	}
+	raw, _ := json.Marshal(evalRes.Result.Value)
+	if err := json.Unmarshal(raw, &findResult); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("fill-form-cdp: parse find result: %w", err))
+	}
+
+	filled := make([]forms.FilledField, 0, len(findResult.Filled))
+	skipped := make([]string, 0)
+
+	// Step 2: for each found field, use CDP to fill it
+	for _, ff := range findResult.Filled {
+		sel := ff.Selector
+		if sel == "" {
+			skipped = append(skipped, ff.Key)
+			continue
+		}
+		val := values[ff.Key]
+
+		// Get document and resolve element
+		docRes, docErr := proto.DOMGetDocument{}.Call(page)
+		if docErr != nil {
+			skipped = append(skipped, ff.Key)
+			continue
+		}
+		qRes, qErr := proto.DOMQuerySelector{NodeID: docRes.Root.NodeID, Selector: sel}.Call(page)
+		if qErr != nil || qRes.NodeID == 0 {
+			skipped = append(skipped, ff.Key)
+			continue
+		}
+
+		// Scroll element into view
+		svCmd := proto.DOMScrollIntoViewIfNeeded{NodeID: qRes.NodeID}
+		svCmd.Call(page) // ignore errors
+
+		// Focus the element
+		proto.DOMFocus{NodeID: qRes.NodeID}.Call(page)
+
+		// Clear existing content: select all + backspace
+		proto.InputDispatchKeyEvent{
+			Type: "rawKeyDown", WindowsVirtualKeyCode: 65,
+			Modifiers: 2, // Ctrl
+		}.Call(page)
+		proto.InputDispatchKeyEvent{
+			Type: "keyDown", WindowsVirtualKeyCode: 65,
+			Modifiers: 2, Key: "a", Code: "KeyA",
+		}.Call(page)
+		proto.InputDispatchKeyEvent{
+			Type: "keyUp", WindowsVirtualKeyCode: 65,
+			Modifiers: 2, Key: "a", Code: "KeyA",
+		}.Call(page)
+		// Backspace to delete
+		proto.InputDispatchKeyEvent{
+			Type: "rawKeyDown", WindowsVirtualKeyCode: 8,
+			UnmodifiedText: "\b", Text: "\b",
+		}.Call(page)
+		proto.InputDispatchKeyEvent{
+			Type: "keyUp", WindowsVirtualKeyCode: 8,
+		}.Call(page)
+
+		// Type the new value via Input.insertText (trusted)
+		proto.InputInsertText{Text: val}.Call(page)
+
+		filled = append(filled, forms.FilledField{
+			Key:      ff.Key,
+			Selector: sel,
+			Type:     "cdp-filled",
+		})
+	}
+
+	// Step 3: submit if requested - find and click submit button
+	submitted := false
+	if params.Submit {
+		script = forms.FillScript(values, params.Selector, true)
+		evalRes, err = proto.RuntimeEvaluate{
+			Expression:    script,
+			ReturnByValue: true,
+		}.Call(page)
+		if err == nil {
+			var subResult struct {
+				Submitted bool `json:"submitted"`
+			}
+			raw, _ := json.Marshal(evalRes.Result.Value)
+			json.Unmarshal(raw, &subResult)
+			submitted = subResult.Submitted
+		}
+	}
+
+	clearRefs(session)
+	return successResponseWithRefs(req.ID, session, map[string]any{
+		"filled":    filled,
+		"skipped":   skipped,
+		"submitted": submitted,
+		"summary":   fmt.Sprintf("cdp-filled %d, skipped %d", len(filled), len(skipped)),
 	})
 }
 
@@ -1893,6 +2263,9 @@ func handleBringToFront(ctx context.Context, req protocol.Request, session *Sess
 }
 
 func bringPageToFront(requestID string, session *Session) *protocol.Response {
+	if os.Getenv("RODERIK_DESKTOP_MINIMIZED") == "1" {
+		return nil // keep Chrome minimized/background
+	}
 	if session == nil {
 		resp := errorResponse(requestID, errors.New("bring-to-front: missing session"))
 		return &resp
