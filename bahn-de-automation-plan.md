@@ -148,10 +148,21 @@ for (var i=0; i<btns.length; i++) {
 
 **Status:** Gefixt. `dispatchRequestWithTrace` resettet Page-Bindung bei transientem Fehler.
 
-### Bug 4: `press` unterstützt keine Modifier-Keys
+### Bug 4: `press` unterstützt keine Modifier-Keys — GEFIXT 07.07.2026
 
-`press "Control+a"` und `press "Ctrl+a"` werfen "unsupported key".
-Workaround: JS `element.select()` + `press Delete` + einzelne Zeichen tippen.
+**Status:** Gefixt. `handlePress` parst jetzt Combos wie "Control+a", "Ctrl+Shift+t", "Alt+F4" etc.
+und verwendet `page.KeyActions()` für korrekte Press-Hold-Release-Sequenzen.
+
+**Syntax:**
+- `press "Control+a"` → Ctrl+A (Select All)
+- `press "Ctrl+Shift+t"` → Ctrl+Shift+T (Reopen closed tab)
+- `press "Alt+F4"` → Alt+F4 (Close window)
+- `press "Shift+Tab"` → Shift+Tab (navigate backwards)
+- `press "Meta+v"` / `press "Command+v"` → Paste (macOS)
+
+**Aliase:** Ctrl=Control, Cmd=Command=Meta=Super=Win
+
+**Normale Keys unverändert:** `press Enter`, `press Tab`, `press x` etc. funktionieren wie vorher.
 
 ## Blocker: Datum-Picker
 

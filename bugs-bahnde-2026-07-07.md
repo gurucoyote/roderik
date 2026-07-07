@@ -40,10 +40,15 @@ Das gleiche Muster wurde in `handlePress`, `handleEvaluate` und `handleOpen` ber
 
 ---
 
-## Bug 4: Python-MCP-Client instabil bei sequentiellen Commands
+## Bug 4: `press` unterstützt keine Modifier-Keys — GEFIXT 07.07.2026
 
-**Schweregrad:** Niedrig (CLI-Modus ist zuverlässiger Workaround)
-**Status:** Unverändert. Nicht Teil dieser Bugfix-Session.
+**Schweregrad:** Mittel
+**Status:** Gefixt. `handlePress` verwendet jetzt `parseKeyCombo()` um Eingaben wie "Control+a", "Ctrl+Shift+t", "Alt+F4" etc. zu erkennen und `page.KeyActions()` für korrekte Press-Hold-Release-Sequenzen.
+
+Unterstützte Modifier: Control (Ctrl), Shift, Alt, Meta (Command/Cmd/Super/Win).
+Normale Keys (Enter, Tab, x, F1-F12 etc.) funktionieren unverändert.
+
+**Python-MCP-Client (alter Bug 4):** Verschoben nach unten.
 
 ---
 

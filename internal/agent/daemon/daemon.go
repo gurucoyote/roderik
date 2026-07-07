@@ -1407,6 +1407,71 @@ func handlePress(ctx context.Context, req protocol.Request, session *Session, cf
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
+
+	// Bug 4: support modifier combos like "Control+a", "Ctrl+Shift+t", etc.
+	modifiers, comboKey, comboErr := parseKeyCombo(params.Key)
+	if comboErr != nil {
+		return errorResponse(req.ID, comboErr)
+	}
+
+	if len(modifiers) > 0 {
+		// Modifier combo — use KeyActions for proper press-hold-release sequence
+		key, err := resolveKey(comboKey)
+		if err != nil {
+			return errorResponse(req.ID, err)
+		}
+		ka := page.KeyActions()
+		for _, modName := range modifiers {
+			modKey, modErr := resolveModifierKey(modName)
+			if modErr != nil {
+				return errorResponse(req.ID, modErr)
+			}
+			ka.Press(modKey) // hold modifier down
+		}
+		ka.Type(key) // press+release the main key
+		for i := len(modifiers) - 1; i >= 0; i-- {
+			modKey, modErr := resolveModifierKey(modifiers[i])
+			if modErr != nil {
+				return errorResponse(req.ID, modErr)
+			}
+			ka.Release(modKey) // release modifier
+		}
+		if err := ka.Do(); err != nil {
+			if cfg.Desktop && isDesktopTransientError(err) {
+				if rebound, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
+					ka2 := rebound.KeyActions()
+					for _, modName := range modifiers {
+						modKey, _ := resolveModifierKey(modName)
+						ka2.Press(modKey)
+					}
+					ka2.Type(key)
+					for i := len(modifiers) - 1; i >= 0; i-- {
+						modKey, _ := resolveModifierKey(modifiers[i])
+						ka2.Release(modKey)
+					}
+					if err2 := ka2.Do(); err2 == nil {
+						if cfg.Desktop {
+							if resp := bringPageToFront(req.ID, session); resp != nil {
+								return *resp
+							}
+						}
+						clearRefs(session)
+						return successResponseWithRefs(req.ID, session, map[string]any{"key": params.Key})
+					}
+				}
+			}
+			return errorResponse(req.ID, fmt.Errorf("press: %w", err))
+		}
+		if cfg.Desktop {
+			if resp := bringPageToFront(req.ID, session); resp != nil {
+				return *resp
+			}
+		}
+		clearRefs(session)
+		return successResponseWithRefs(req.ID, session, map[string]any{"key": params.Key})
+	}
+
+	// Plain key — use existing simple Press
 	key, err := resolveKey(params.Key)
 	if err != nil {
 		return errorResponse(req.ID, err)
@@ -3232,6 +3297,80 @@ func resolveKey(raw string) (input.Key, error) {
 	}
 
 	return 0, fmt.Errorf("press: unsupported key %q", raw)
+}
+
+// parseKeyCombo splits a key combo like "Control+a" or "Ctrl+Shift+t" into
+// modifier names and the final key. Returns empty modifiers for plain keys.
+func parseKeyCombo(raw string) (modifiers []string, key string, err error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil, "", errors.New("press: key required")
+	}
+
+	// If no "+" in the string, it's a plain key (e.g. "Enter", "Tab", "x")
+	if !strings.Contains(s, "+") {
+		return nil, s, nil
+	}
+
+	parts := strings.Split(s, "+")
+	if len(parts) < 2 {
+		return nil, s, nil
+	}
+
+	// Last part is the key, all preceding parts are modifiers
+	for i := 0; i < len(parts)-1; i++ {
+		mod := strings.TrimSpace(parts[i])
+		if mod == "" {
+			continue
+		}
+		modifiers = append(modifiers, canonicalModifierName(mod))
+	}
+	key = strings.TrimSpace(parts[len(parts)-1])
+	if key == "" {
+		return nil, "", errors.New("press: empty key in combo")
+	}
+
+	// Validate modifiers
+	for _, mod := range modifiers {
+		if _, err := resolveModifierKey(mod); err != nil {
+			return nil, "", fmt.Errorf("press: %w", err)
+		}
+	}
+
+	return modifiers, key, nil
+}
+
+// canonicalModifierName normalizes common modifier spellings.
+func canonicalModifierName(s string) string {
+	switch strings.ToLower(s) {
+	case "ctrl", "control":
+		return "Control"
+	case "shift":
+		return "Shift"
+	case "alt":
+		return "Alt"
+	case "meta", "command", "cmd", "super", "win", "windows":
+		return "Meta"
+	default:
+		return s
+	}
+}
+
+// resolveModifierKey maps a modifier name to its input.Key constant.
+// Valid names: Control, Shift, Alt, Meta.
+func resolveModifierKey(name string) (input.Key, error) {
+	switch strings.ToLower(name) {
+	case "control", "ctrl":
+		return input.ControlLeft, nil
+	case "shift":
+		return input.ShiftLeft, nil
+	case "alt":
+		return input.AltLeft, nil
+	case "meta", "command", "cmd", "super", "win", "windows":
+		return input.MetaLeft, nil
+	default:
+		return 0, fmt.Errorf("unknown modifier %q", name)
+	}
 }
 
 func successResponse(id string, data any) protocol.Response {
