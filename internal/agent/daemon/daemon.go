@@ -1158,6 +1158,21 @@ func handleClick(ctx context.Context, req protocol.Request, session *Session, cf
 		return errorResponse(req.ID, err)
 	}
 	if err := el.Click(proto.InputMouseButtonLeft, 1); err != nil {
+		if cfg.Desktop && isDesktopTransientError(err) {
+			if _, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
+				if el2, err2 := resolveTarget(session, params.Target); err2 == nil {
+					if err3 := el2.Click(proto.InputMouseButtonLeft, 1); err3 == nil {
+						if cfg.Desktop {
+							if resp := bringPageToFront(req.ID, session); resp != nil {
+								return *resp
+							}
+						}
+						clearRefs(session)
+						return successResponseWithRefs(req.ID, session, map[string]any{"target": params.Target})
+					}
+				}
+			}
+		}
 		return errorResponse(req.ID, fmt.Errorf("click: %w", err))
 	}
 	if cfg.Desktop {
@@ -1183,6 +1198,18 @@ func handleMouseMove(ctx context.Context, req protocol.Request, session *Session
 		return errorResponse(req.ID, err)
 	}
 	if err := page.Mouse.MoveTo(proto.NewPoint(x, y)); err != nil {
+		if cfg.Desktop && isDesktopTransientError(err) {
+			if rebound, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
+				if err2 := rebound.Mouse.MoveTo(proto.NewPoint(x, y)); err2 == nil {
+					if cfg.Desktop {
+						if resp := bringPageToFront(req.ID, session); resp != nil {
+							return *resp
+						}
+					}
+					return successResponseWithRefs(req.ID, session, map[string]any{"x": x, "y": y})
+				}
+			}
+		}
 		return errorResponse(req.ID, fmt.Errorf("mouse-move: %w", err))
 	}
 	if cfg.Desktop {
@@ -1216,9 +1243,33 @@ func handleMouseClick(ctx context.Context, req protocol.Request, session *Sessio
 	}
 	point := proto.NewPoint(x, y)
 	if err := page.Mouse.MoveTo(point); err != nil {
+		if cfg.Desktop && isDesktopTransientError(err) {
+			if rebound, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
+				if err2 := rebound.Mouse.MoveTo(point); err2 == nil {
+					if err3 := rebound.Mouse.Click(button, count); err3 == nil {
+						clearRefs(session)
+						return successResponseWithRefs(req.ID, session, map[string]any{
+							"x": x, "y": y, "button": string(button), "count": count,
+						})
+					}
+				}
+			}
+		}
 		return errorResponse(req.ID, fmt.Errorf("mouse-click move: %w", err))
 	}
 	if err := page.Mouse.Click(button, count); err != nil {
+		if cfg.Desktop && isDesktopTransientError(err) {
+			if rebound, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
+				if err2 := rebound.Mouse.MoveTo(point); err2 == nil {
+					if err3 := rebound.Mouse.Click(button, count); err3 == nil {
+						clearRefs(session)
+						return successResponseWithRefs(req.ID, session, map[string]any{
+							"x": x, "y": y, "button": string(button), "count": count,
+						})
+					}
+				}
+			}
+		}
 		return errorResponse(req.ID, fmt.Errorf("mouse-click: %w", err))
 	}
 
@@ -1275,6 +1326,21 @@ func handleFill(ctx context.Context, req protocol.Request, session *Session, cfg
 		return errorResponse(req.ID, err)
 	}
 	if err := el.Input(params.Text); err != nil {
+		if cfg.Desktop && isDesktopTransientError(err) {
+			if _, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
+				if el2, err2 := resolveTarget(session, params.Target); err2 == nil {
+					if err3 := el2.Input(params.Text); err3 == nil {
+						if cfg.Desktop {
+							if resp := bringPageToFront(req.ID, session); resp != nil {
+								return *resp
+							}
+						}
+						clearRefs(session)
+						return successResponseWithRefs(req.ID, session, map[string]any{"target": params.Target})
+					}
+				}
+			}
+		}
 		return errorResponse(req.ID, fmt.Errorf("fill: %w", err))
 	}
 	if cfg.Desktop {
@@ -1296,6 +1362,21 @@ func handleType(ctx context.Context, req protocol.Request, session *Session, cfg
 		return errorResponse(req.ID, err)
 	}
 	if err := el.Input(params.Text); err != nil {
+		if cfg.Desktop && isDesktopTransientError(err) {
+			if _, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
+				if el2, err2 := resolveTarget(session, params.Target); err2 == nil {
+					if err3 := el2.Input(params.Text); err3 == nil {
+						if cfg.Desktop {
+							if resp := bringPageToFront(req.ID, session); resp != nil {
+								return *resp
+							}
+						}
+						clearRefs(session)
+						return successResponseWithRefs(req.ID, session, map[string]any{"target": params.Target})
+					}
+				}
+			}
+		}
 		return errorResponse(req.ID, fmt.Errorf("type: %w", err))
 	}
 	if cfg.Desktop {

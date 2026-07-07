@@ -1,6 +1,28 @@
 # Roderik Anti-Bot SPA Form Fill — Handoff
 
-Stand: 28.06.2026
+Stand: 07.07.2026
+
+## Letzte Änderung: reboundDesktopPage für click/fill/type/mouse-move/mouse-click
+
+Alle fünf Handler, die bisher keinen reboundDesktopPage-Fallback bei transienten CDP-Fehlern
+hatten, wurden ergänzt. Das Muster stammt aus Commit e7b40e0, der es für handlePress,
+handleEvaluate und handleOpen eingeführt hatte.
+
+Betroffene Handler:
+- handleClick — rebound + re-resolve des Targets auf frischer Page
+- handleFill — rebound + re-resolve + retry Input
+- handleType — rebound + re-resolve + retry Input
+- handleMouseMove — rebound + retry MoveTo
+- handleMouseClick — rebound in beiden Error-Pfaden (MoveTo und Click)
+
+Neue Tests (click_fill_rebound_test.go):
+- TestHandleClickRequiresTarget, TestHandleClickNoPage
+- TestHandleFillRequiresTarget, TestHandleFillNoPage
+- TestHandleTypeRequiresTarget, TestHandleTypeNoPage
+- TestIsDesktopTransientErrorPatterns (11 patterns), TestIsDesktopTransientErrorNil
+
+Bug-Referenz: bugs-bahnde-2026-07-07.md (Bug 1+2 gefixt, Bug 3 mitigiert)
+Plan-Referenz: bahn-de-automation-plan.md
 
 ## Ziel
 
