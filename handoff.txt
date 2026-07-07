@@ -2,7 +2,23 @@
 
 Stand: 07.07.2026
 
-## Letzte Änderung: reboundDesktopPage für click/fill/type/mouse-move/mouse-click
+## Letzte Änderung: bahn.de Date-Picker gelost
+
+Der Date-Picker (`db-web-date-picker` + `DBWebTimePickerInput`) auf bahn.de
+akzeptiert JS-Wert-Änderungen via `.value = "XX"` + `dispatchEvent("input")` +
+`dispatchEvent("change")`. Entgegen fruherer Annahme verwirft das µWeb-Framework
+die Werte NICHT mehr.
+
+Details in `bahn-de-automation-plan.md` und im Skill
+`roderik-form-automation` (SKILL.md + references/bahn-de-workflow.md).
+
+## Vorherige Änderungen (Bugfix-Session 07.07.2026)
+
+- reboundDesktopPage fur click/fill/type/mouse-move/mouse-click (bc35ac3)
+- dispatch-level ResetPageBinding bei transient error (3389517)
+- Modifier-Key-Support fur press (e4fa17c)
+
+## reboundDesktopPage fur click/fill/type/mouse-move/mouse-click (bc35ac3)
 
 Alle fünf Handler, die bisher keinen reboundDesktopPage-Fallback bei transienten CDP-Fehlern
 hatten, wurden ergänzt. Das Muster stammt aus Commit e7b40e0, der es für handlePress,
