@@ -217,8 +217,21 @@ Mobilitätsdienst-Buchung (09.07.2026):
 
 ## Nächste Schritte (Bugfix-Session)
 
-1. Datum-Picker-Problem lösen (höchste Prio)
-2. `press`-Befehl um Modifier-Keys erweitern (Control+a etc.)
-3. `click`-Befehl auf µWeb-SPAs fixen
-4. `fill`-Befehl auf µWeb-SPAs fixen
-5. Daemon-Resilienz nach fehlgeschlagenen Commands verbessern
+1. Datum-Picker-Problem losen (hochste Prio)
+2. ~~`press`-Befehl um Modifier-Keys erweitern (Control+a etc.)~~ GEFIXT e4fa17c
+3. ~~`click`-Befehl auf uWeb-SPAs fixen~~ GEFIXT bc35ac3
+4. ~~`fill`-Befehl auf uWeb-SPAs fixen~~ GEFIXT bc35ac3
+5. ~~Daemon-Resilienz nach fehlgeschlagenen Commands verbessern~~ GEFIXT 3389517
+
+## Bugfix-Verifikation (Live-Test 07.07.2026 18:42)
+
+Getestet auf https://www.bahn.de/buchung/start mit headless daemon:
+
+| Bug | Test-Kommando | Ergebnis |
+|-----|--------------|----------|
+| 1 (click) | `click '@e5'` (Cookie-Button) | Sofort reagiert, kein Hang |
+| 2 (fill) | `fill '@e18' 'Vohringen'` | Sofort reagiert, Wert im Feld bestatigt |
+| 3 (unresponsive) | `click '@e999'` dann `evaluate` | Daemon blieb responsive ("DAEMON_ALIVE") |
+| 4 (modifier) | `press 'Control+a'` dann `press 'Delete'` | Select-All + Delete funktioniert |
+
+Alle 4 Bugs sind live auf bahn.de verifiziert gefixt.
