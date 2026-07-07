@@ -164,27 +164,81 @@ und verwendet `page.KeyActions()` für korrekte Press-Hold-Release-Sequenzen.
 
 **Normale Keys unverändert:** `press Enter`, `press Tab`, `press x` etc. funktionieren wie vorher.
 
-## Blocker: Datum-Picker
+## Blocker: Datum-Picker — GELOST 07.07.2026
 
-**Status:** NICHT gelöst.
+**Status:** Gelost. JS-Wert-Setzung + input/change-Events funktionieren auf der
+aktuellen bahn.de (entgegen fruherer Annahme). Kein Virtual-DOM-Reset mehr.
 
-Der Datum/Zeit-Picker (`db-web-date-picker` + `DBWebTimePickerInput`)
-akzeptiert keine Wert-Änderungen:
+### Losung: evaluate mit direktem Input-Setzen
 
-- `element.value = "09"` + Events (input, change, blur) → Wert springt zurück
-- `Object.getOwnPropertyDescriptor(HTMLInputElement, 'value').set.call(...)` → keine Wirkung
-- `press 0` + `press 9` → schreibt, aber beim Schließen des Pickers zurückgesetzt
-- `fill-form-cdp` → erreicht den Picker nicht (kein `name`-Attribut für Key-Mapping)
+Der Date-Picker besteht aus 5 Input-Feldern im Overlay `.quick-finder-zeitauswahl-content__gray-overlay`:
 
-Der Date-Picker ist Teil des µWeb-Frameworks (uwsVNode, nicht React).
-DOM-Änderungen werden von dessen Virtual-DOM beim Schließen des Pickers
-verworfen.
+| Feld | Selector | aria-label | Beispiel |
+|------|----------|-----------|---------|
+| Tag | `._dayInput` | Tag | 09 |
+| Monat | `._monthInput` | Monat | 07 |
+| Jahr | `._yearInput` | Jahr | 2026 |
+| Stunde | `.test-hours-input` | Stunden | 20 |
+| Minute | `.test-minutes-input` | Minuten | 00 |
 
-**Mögliche Lösungsansätze:**
-1. Tastatur-Steuerung: Tab durch die Felder + Pfeiltasten (zeitaufwändig)
-2. Desktop/Headed-Mode: User klickt das Datum manuell
-3. React-Devtools-Ansatz: Internen State des µWeb-Frameworks direkt patchen
-4. Alternative: `bahn.expert` API oder andere Datenquelle nutzen
+Kein `name`-Attribut, aber uber CSS-Klasse und aria-label ansprechbar.
+
+**Workflow (3 evaluate-Aufrufe):**
+
+```bash
+CLI="/root/roderik/roderik_linux agent-client --session mcp-headless"
+
+# 1. Date-Picker offnen
+$CLI evaluate '
+var btns = document.querySelectorAll("button");
+for (var i=0; i<btns.length; i++) {
+  if ((btns[i].innerText||"").indexOf("Hinfahrt") > -1 && btns[i].offsetParent !== null) {
+    btns[i].click(); break;
+  }
+}
+'
+sleep 2
+
+# 2. Datum + Zeit setzen + ubernehmen
+$CLI evaluate '
+var ov = document.querySelector(".quick-finder-zeitauswahl-content__gray-overlay");
+if (!ov) { JSON.stringify({error:"picker not open"}); } else {
+  var setVal = function(sel, val) {
+    var el = ov.querySelector(sel);
+    if (el) { el.focus(); el.value = val; el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true})); }
+  };
+  setVal("._dayInput", "09");
+  setVal("._monthInput", "07");
+  setVal("._yearInput", "2026");
+  setVal(".test-hours-input", "20");
+  setVal(".test-minutes-input", "00");
+
+  // Confirm
+  var btns = document.querySelectorAll("button");
+  for (var i=0; i<btns.length; i++) {
+    if (btns[i].innerText.trim() === "Übernehmen" && btns[i].offsetParent !== null) {
+      btns[i].click();
+      JSON.stringify({done:true, date:"09.07.2026", time:"20:00"});
+    }
+  }
+}
+'
+
+# 3. Verifizieren
+$CLI evaluate 'document.body.innerText.match(/\\d+\\..*Hinfahrt/)?.[0] || "check failed"'
+# Erwartet: "9. Juli, ab 20:00"
+```
+
+**Ankunft-Modus:** Der "Ankunft"-Tab muss VOR dem Datum-Setzen geklickt werden
+(siehe Button "Abfahrt" / "Ankunft" im Picker-Overlay).
+
+### Warum die alte Annahme falsch war
+
+Die ursprungliche Annahme (Juni 2026): "uWeb Virtual-DOM verwirft DOM-Anderungen".
+Getestet 07.07.2026: JS `element.value = "09"` + `dispatchEvent("input")` +
+`dispatchEvent("change")` funktioniert. Entweder hat bahn.de das Framework
+geandert, oder der Virtual-DOM-Reset tritt nur unter bestimmten Bedingungen auf
+die wir nicht reproduzieren konnten.
 
 ## Framework-Erkenntnisse
 
@@ -215,9 +269,9 @@ Mobilitätsdienst-Buchung (09.07.2026):
 - Via Ulm Hbf + Ingolstadt Hbf
 - Alles Nahverkehr, keine Busse
 
-## Nächste Schritte (Bugfix-Session)
+## Nachste Schritte (Bugfix-Session)
 
-1. Datum-Picker-Problem losen (hochste Prio)
+1. ~~Datum-Picker-Problem losen (hochste Prio)~~ GELOST 07.07.2026 — JS-Input-Setzen funktioniert
 2. ~~`press`-Befehl um Modifier-Keys erweitern (Control+a etc.)~~ GEFIXT e4fa17c
 3. ~~`click`-Befehl auf uWeb-SPAs fixen~~ GEFIXT bc35ac3
 4. ~~`fill`-Befehl auf uWeb-SPAs fixen~~ GEFIXT bc35ac3
