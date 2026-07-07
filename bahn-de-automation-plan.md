@@ -144,9 +144,9 @@ for (var i=0; i<btns.length; i++) {
 
 **Status:** Gefixt. `reboundDesktopPage`-Fallback in `handleFill` und `handleType`.
 
-### Bug 3: Daemon wird nach fehlgeschlagenem click/fill unresponsive — MITIGIERT 07.07.2026
+### Bug 3: Daemon wird nach fehlgeschlagenem click/fill unresponsive — GEFIXT 07.07.2026
 
-**Status:** Durch Fix 1+2 mitigiert. `reboundDesktopPage` holt frische Page.
+**Status:** Gefixt. `dispatchRequestWithTrace` resettet Page-Bindung bei transientem Fehler.
 
 ### Bug 4: `press` unterstützt keine Modifier-Keys
 

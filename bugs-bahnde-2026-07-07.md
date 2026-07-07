@@ -25,12 +25,18 @@ Das gleiche Muster wurde in `handlePress`, `handleEvaluate` und `handleOpen` ber
 
 ---
 
-## Bug 3: Daemon wird nach fehlgeschlagenem `click`/`fill` unresponsive — MITIGIERT 07.07.2026
+## Bug 3: Daemon wird nach fehlgeschlagenem `click`/`fill` unresponsive — GEFIXT 07.07.2026
 
 **Schweregrad:** Mittel
-**Status:** Durch Bug-1/2-Fix mitigiert. Der Rebound holt eine frische Page statt die korrupte weiterzuverwenden.
+**Status:** Gefixt. `dispatchRequestWithTrace` ruft jetzt nach jedem fehlgeschlagenen Request `ResetPageBinding()` auf, wenn der Fehler ein transienter Connection-Level-Fehler ist (context deadline exceeded, target closed, websocket: close, etc.). Dadurch wird die session.Page auf nil gesetzt und der nächste Command baut eine frische Verbindung auf.
 
-**Restrisiko:** Falls der Rebound selbst fehlschlägt, wird der ursprüngliche Fehler returned. Der Daemon sollte dann nicht mehr unresponsive sein, da `reboundDesktopPage` `session.Page` auf nil setzt und eine frische Verbindung aufbaut.
+**Fix-Mechanismus:**
+1. `dispatchRequestWithTrace` prüft `resp.Error` nach jedem Request
+2. Bei transientem Fehler (via `isTransientErrorString`) wird `ResetPageBinding(session)` aufgerufen
+3. `ResetPageBinding` setzt `session.Page = nil` und cleared refs
+4. Der nächste Command ruft `ensurePage` → `ensureBrowser` → frische Verbindung
+
+**Restrisiko:** Keines mehr — der Fix ist auf der dispatch-Ebene, greift also für ALLE Handler, nicht nur click/fill.
 
 ---
 

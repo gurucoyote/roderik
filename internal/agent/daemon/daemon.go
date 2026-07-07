@@ -535,11 +535,18 @@ func dispatchRequestWithTrace(ctx context.Context, req protocol.Request, session
 			log.Printf("[AGENT] panic while handling request id=%q action=%q: %v\n%s", req.ID, req.Action, rec, string(debug.Stack()))
 			resp = errorResponse(req.ID, fmt.Errorf("internal panic while handling %s", req.Action))
 		}
+		// Bug 3: if the request failed with a transient (connection-level)
+		// error, reset the page binding so the next command fetches a fresh
+		// page instead of reusing a potentially stale/corrupted one.
+		errMsg := strings.TrimSpace(resp.Error)
+		if errMsg != "" && isTransientErrorString(errMsg) {
+			log.Printf("[AGENT] resetting page binding after transient error for action=%q", req.Action)
+			ResetPageBinding(session)
+		}
 		ok := false
 		if resp.Success != nil {
 			ok = *resp.Success
 		}
-		errMsg := strings.TrimSpace(resp.Error)
 		if errMsg == "" {
 			log.Printf("[AGENT] request end id=%q action=%q ok=%t dur=%s", req.ID, req.Action, ok, time.Since(start))
 			return
@@ -2881,6 +2888,34 @@ func isDesktopTransientError(err error) bool {
 		return false
 	}
 	msg := strings.ToLower(strings.TrimSpace(err.Error()))
+	if msg == "" {
+		return false
+	}
+	for _, marker := range []string{
+		"context deadline exceeded",
+		"target closed",
+		"websocket: close",
+		"connection reset",
+		"closed network connection",
+		"broken pipe",
+		"eof",
+		"no active page target available yet",
+	} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// isTransientErrorString is the string variant of isDesktopTransientError.
+// Used in dispatchRequestWithTrace where we have the error as a string from
+// the protocol response rather than as an error object.
+func isTransientErrorString(s string) bool {
+	if s == "" {
+		return false
+	}
+	msg := strings.ToLower(strings.TrimSpace(s))
 	if msg == "" {
 		return false
 	}
