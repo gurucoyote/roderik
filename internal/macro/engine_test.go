@@ -1,0 +1,226 @@
+package macro
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/dop251/goja"
+	"roderik/internal/agent/daemon"
+	"roderik/internal/agent/protocol"
+)
+
+// --- sandbox.go tests ---
+
+func TestCreateVM(t *testing.T) {
+	vm := createVM()
+	if vm == nil {
+		t.Fatal("createVM returned nil")
+	}
+
+	// Sandboxed: eval, Function, setTimeout, setInterval must be undefined
+	for _, name := range []string{"eval", "Function", "setTimeout", "setInterval"} {
+		v := vm.Get(name)
+		if !goja.IsUndefined(v) {
+			t.Errorf("%s should be undefined in sandbox", name)
+		}
+	}
+}
+
+func TestExportValue(t *testing.T) {
+	vm := createVM()
+
+	// nil, undefined, null → nil
+	for _, name := range []string{"null", "undefined"} {
+		v := vm.Get(name)
+		got := exportValue(v)
+		if got != nil {
+			t.Errorf("%s: expected nil, got %v (%T)", name, got, got)
+		}
+	}
+
+	// Primitives
+	vm.Set("str", "hello")
+	if got := exportValue(vm.Get("str")); got != "hello" {
+		t.Errorf("string: expected hello, got %v", got)
+	}
+
+	vm.Set("num", 42)
+	if got := exportValue(vm.Get("num")); got != int64(42) {
+		t.Errorf("int: expected 42, got %v", got)
+	}
+
+	vm.Set("fl", 3.14)
+	if got := exportValue(vm.Get("fl")); got != 3.14 {
+		t.Errorf("float: expected 3.14, got %v", got)
+	}
+
+	vm.Set("b", true)
+	if got := exportValue(vm.Get("b")); got != true {
+		t.Errorf("bool: expected true, got %v", got)
+	}
+}
+
+func TestExportValueObject(t *testing.T) {
+	vm := createVM()
+	vm.RunString(`var obj = {a: 1, b: "two", c: true}`)
+	v := vm.Get("obj")
+	got := exportValue(v)
+	m, ok := got.(map[string]any)
+	if !ok {
+		t.Fatalf("expected map[string]any, got %T", got)
+	}
+	if m["a"] != int64(1) {
+		t.Errorf("obj.a: expected 1, got %v", m["a"])
+	}
+	if m["b"] != "two" {
+		t.Errorf("obj.b: expected two, got %v", m["b"])
+	}
+	if m["c"] != true {
+		t.Errorf("obj.c: expected true, got %v", m["c"])
+	}
+}
+
+func TestExportValueArray(t *testing.T) {
+	vm := createVM()
+	vm.RunString(`var arr = [1, 2, 3]`)
+	v := vm.Get("arr")
+	got := exportValue(v)
+	arr, ok := got.([]any)
+	if !ok {
+		t.Fatalf("expected []any, got %T", got)
+	}
+	if len(arr) != 3 {
+		t.Fatalf("expected 3 elements, got %d", len(arr))
+	}
+	if arr[0] != int64(1) {
+		t.Errorf("arr[0]: expected 1, got %v", arr[0])
+	}
+}
+
+// --- engine.go tests ---
+
+func TestNewRunner(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+	if r == nil {
+		t.Fatal("NewRunner returned nil")
+	}
+	if r.timeout != 60*time.Second {
+		t.Errorf("expected default timeout 60s, got %v", r.timeout)
+	}
+}
+
+func TestRunSimpleExpression(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	// JS expression returning an object
+	result, err := r.Run(`({x: 42})`)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result == nil {
+		t.Fatal("expected non-nil result")
+	}
+	if result["x"] != int64(42) {
+		t.Errorf("expected x=42, got x=%v", result["x"])
+	}
+}
+
+func TestRunLogGlobal(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	// log() should not error — it just calls log.Printf
+	result, err := r.Run(`log("hello from macro"); ({ok: true})`)
+	if err != nil {
+		t.Fatalf("log() should not error: %v", err)
+	}
+	if result == nil || result["ok"] != true {
+		t.Errorf("expected ok=true, got %v", result)
+	}
+}
+
+func TestRunGlobalsExist(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	// All globals must exist as functions
+	for _, name := range []string{"open", "settle", "fill_form_cdp", "evaluate", "snapshot", "wait", "sleep", "log"} {
+		v, err := r.vm.RunString("typeof " + name)
+		if err != nil {
+			t.Errorf("checking %s: %v", name, err)
+			continue
+		}
+		if v.String() != "function" {
+			t.Errorf("%s: expected function, got %s", name, v.String())
+		}
+	}
+}
+
+func TestResponseToGojaValueSuccess(t *testing.T) {
+	vm := createVM()
+	success := true
+	data, _ := json.Marshal(map[string]any{"result": 42})
+	resp := protocol.Response{
+		Version: 1, ID: "test", Success: &success, Data: data,
+	}
+	v := responseToGojaValue(vm, resp)
+	if v == nil {
+		t.Fatal("expected non-nil value")
+	}
+	m := v.Export().(map[string]any)
+	if m["result"] != float64(42) {
+		t.Errorf("expected result=42, got %v", m["result"])
+	}
+}
+
+func TestResponseToGojaValueError(t *testing.T) {
+	vm := createVM()
+	resp := protocol.Response{
+		Version: 1, ID: "test", Error: "something went wrong",
+	}
+	defer func() {
+		if r := recover(); r == nil {
+			t.Error("expected panic on error response")
+		}
+	}()
+	responseToGojaValue(vm, resp)
+}
+
+func TestRunTimeout(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+	r.timeout = 500 * time.Millisecond
+
+	// Infinite loop should be interrupted
+	_, err := r.Run("while(true) {}")
+	if err == nil {
+		t.Fatal("expected timeout error")
+	}
+}
+
+func TestRunSleepGlobal(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	start := time.Now()
+	result, err := r.Run(`sleep(100); ({slept: true})`)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("sleep should not error: %v", err)
+	}
+	if elapsed < 80*time.Millisecond {
+		t.Errorf("sleep should have waited ~100ms, only took %v", elapsed)
+	}
+	if result == nil || result["slept"] != true {
+		t.Errorf("expected slept=true, got %v", result)
+	}
+}
