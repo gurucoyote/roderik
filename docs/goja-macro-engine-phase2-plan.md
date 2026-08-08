@@ -127,11 +127,15 @@ Fehler-Message um Macro-Zeilennummer anreichern.
 
 ## TIER 3 — Naechster Sprint, fundamentale Verbesserungen
 
-### 3.1 MCP-Tool `agent_macro` (Aufwand: MED, ROI: HOCH)
+### 3.1 MCP-Tool `agent_macro` (Aufwand: MED, ROI: HOCH) — MIGHT NOT IMPLEMENT
 
 **Warum:** lait/KleinKai koennen Makros nur per CLI `agent-client macro --code`
 aufrufen. MCP-Tool macht es zum First-Class-Tool im Hermes-Universum —
 mit Schema-Validierung, Timeout, Fehlerbehandlung.
+
+**Warum nicht:** MCP-Server ist kein Prioritäts-Feature von Roderik mehr.
+Die CLI + `agent_run`-Dispatch reichen für den aktuellen Use-Case.
+Wird nur implementiert wenn lait/KleinKai-Integration es aktiv braucht.
 
 **Was:** MCP-Registry-Eintrag existiert bereits (Story 3). Nur als eigenes
 MCP-Tool registrieren (nicht nur ueber agent_run).
@@ -173,7 +177,7 @@ Timestamp in Logs. Nett, aber nicht kritisch.
 | 2.2 | `load_template(name, params)` | 60min | ★★★ | Engine-Feature |
 | 2.3 | `screenshot` Global | 20min | ★★ | Neuer Global |
 | 2.4 | Stacktraces mit Zeilennummern | 20min | ★★ | Engine-Fix |
-| 3.1 | MCP `agent_macro` Tool | 45min | ★★★ | MCP-Integration |
+| 3.1 | MCP `agent_macro` Tool | 45min | ★★★ | MCP-Integration (MIGHT NOT IMPLEMENT) |
 | 3.2 | `network_*` Globals | 30min | ★★ | Neue Globals |
 | 3.3 | Geschachtelte Makros | 90min | ★★ | Engine-Feature |
 | 3.4 | `assert` + `now` | 15min | ★ | Neue Globals |

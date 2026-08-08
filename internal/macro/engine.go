@@ -102,7 +102,7 @@ func (r *Runner) Run(code string) (map[string]any, error) {
 	return map[string]any{"value": result}, nil
 }
 
-// registerGlobals registers all 19 global functions in the VM.
+// registerGlobals registers all 25 global functions in the VM.
 func (r *Runner) registerGlobals(ctx context.Context) {
 	vm := r.vm
 
@@ -179,6 +179,17 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		msg := call.Argument(0).String()
 		log.Printf("[MACRO] %s", msg)
 		return goja.Undefined()
+	})
+
+	// macro(code) → executes code in the same VM (nested macro)
+	vm.Set("macro", func(call goja.FunctionCall) goja.Value {
+		code := call.Argument(0).String()
+		log.Printf("[MACRO] nested macro: %d bytes", len(code))
+		result, err := r.vm.RunString(code)
+		if err != nil {
+			panic(vm.NewGoError(fmt.Errorf("nested macro: %w", err)))
+		}
+		return result
 	})
 
 	// load_template(name, params) → loads template, substitutes, executes
@@ -318,6 +329,43 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		return responseToGojaValue(vm, resp, "capture-markdown")
 	})
 
+	// network_list(opts) → dispatch "network-list"
+	vm.Set("network_list", func(call goja.FunctionCall) goja.Value {
+		params := map[string]any{}
+		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			opts := arg.ToObject(vm)
+			if v := opts.Get("type"); !goja.IsUndefined(v) {
+				params["type"] = v.String()
+			}
+			if v := opts.Get("mime"); !goja.IsUndefined(v) {
+				params["mime"] = v.String()
+			}
+			if v := opts.Get("limit"); !goja.IsUndefined(v) {
+				params["limit"] = v.ToInteger()
+			}
+			if v := opts.Get("tail"); !goja.IsUndefined(v) {
+				params["tail"] = v.ToBoolean()
+			}
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-network-list", Action: "network-list", Params: jsonParams}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "network_list")
+	})
+
+	// network_save(requestID, filename?) → dispatch "network-save"
+	vm.Set("network_save", func(call goja.FunctionCall) goja.Value {
+		requestID := call.Argument(0).String()
+		params := map[string]any{"request_id": requestID}
+		if arg := call.Argument(1); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			params["filename"] = arg.String()
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-network-save", Action: "network-save", Params: jsonParams}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "network_save")
+	})
+
 	// screenshot(selector?, fullPage?) → dispatch "capture-screenshot"
 	vm.Set("screenshot", func(call goja.FunctionCall) goja.Value {
 		params := map[string]any{"format": "png"}
@@ -363,6 +411,24 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 			log.Printf("[MACRO] retry attempt %d/%d failed: %v", i+1, attempts, err)
 		}
 		panic(vm.NewGoError(fmt.Errorf("retry: all %d attempts failed: %w", attempts, lastErr)))
+	})
+
+	// assert(condition, msg?) → throws if condition is falsy
+	vm.Set("assert", func(call goja.FunctionCall) goja.Value {
+		cond := call.Argument(0)
+		if goja.IsUndefined(cond) || goja.IsNull(cond) || (cond.Export() == false) {
+			msg := "assertion failed"
+			if arg := call.Argument(1); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+				msg = arg.String()
+			}
+			panic(vm.NewGoError(fmt.Errorf("assert: %s", msg)))
+		}
+		return vm.ToValue(true)
+	})
+
+	// now() → returns current Unix timestamp in milliseconds
+	vm.Set("now", func(call goja.FunctionCall) goja.Value {
+		return vm.ToValue(time.Now().UnixMilli())
 	})
 }
 
