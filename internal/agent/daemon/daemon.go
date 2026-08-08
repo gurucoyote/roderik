@@ -2290,8 +2290,9 @@ func handleFillFormCDP(ctx context.Context, req protocol.Request, session *Sessi
 	}
 	// Extract just the field selectors from the FillResult
 	type fillField struct {
-		Key      string `json:"key"`
-		Selector string `json:"selector"`
+		Key        string `json:"key"`
+		Selector   string `json:"selector"`
+		ShadowHost string `json:"shadow_host,omitempty"`
 	}
 	var findResult struct {
 		Filled []fillField `json:"filled"`
@@ -2312,6 +2313,43 @@ func handleFillFormCDP(ctx context.Context, req protocol.Request, session *Sessi
 			continue
 		}
 		val := values[ff.Key]
+
+		// Shadow DOM fill: use JS evaluate instead of CDP DOMQuerySelector
+		if ff.ShadowHost != "" {
+			script := fmt.Sprintf(`(function(){
+				var host = document.getElementById(%q);
+				if (!host || !host.shadowRoot) return 'fail:no-host';
+				var input = host.shadowRoot.querySelector('input, select, textarea');
+				if (!input) return 'fail:no-input';
+				var nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+				if (nativeSetter && nativeSetter.set) {
+					nativeSetter.set.call(input, %q);
+				} else {
+					input.value = %q;
+				}
+				input.dispatchEvent(new Event('input', {bubbles:true, composed:true}));
+				input.dispatchEvent(new Event('change', {bubbles:true, composed:true}));
+				return 'ok';
+			})()`, ff.ShadowHost, val, val)
+			evalRes, evalErr := proto.RuntimeEvaluate{
+				Expression:    script,
+				ReturnByValue: true,
+			}.Call(page)
+			if evalErr == nil {
+				var result struct {
+					Value string `json:"value"`
+				}
+				raw, _ := json.Marshal(evalRes.Result.Value)
+				if json.Unmarshal(raw, &result) == nil && result.Value == "ok" {
+					filled = append(filled, forms.FilledField{
+						Key: ff.Key, Selector: ff.ShadowHost, Type: "shadow-cdp",
+					})
+					continue
+				}
+			}
+			skipped = append(skipped, ff.Key)
+			continue
+		}
 
 		// Get document and resolve element
 		docRes, docErr := proto.DOMGetDocument{}.Call(page)

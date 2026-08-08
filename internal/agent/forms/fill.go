@@ -15,9 +15,10 @@ type FillResult struct {
 
 // FilledField records one successfully filled control.
 type FilledField struct {
-	Key      string `json:"key"`
-	Selector string `json:"selector"`
-	Type     string `json:"type"`
+	Key        string `json:"key"`
+	Selector   string `json:"selector"`
+	Type       string `json:"type"`
+	ShadowHost string `json:"shadow_host,omitempty"`
 }
 
 // FillScript returns a JS function string that fills fields and optionally submits.
@@ -95,7 +96,7 @@ func FillScript(values map[string]string, scopeSelector string, submit bool) str
 				const c = candidates[i];
 				const texts = getFieldLabel(c.el, c.host);
 				for (var j = 0; j < texts.length; j++) {
-					if (texts[j] === k || texts[j].includes(k)) return c.el;
+					if (texts[j] === k || texts[j].includes(k)) return {el: c.el, host: c.host};
 				}
 			}
 			return null;
@@ -142,13 +143,13 @@ func FillScript(values map[string]string, scopeSelector string, submit bool) str
 		}
 
 		for (const key in values) {
-			const el = findField(key);
-			if (!el) {
+			const c = findField(key);
+			if (!c) {
 				skipped.push(key);
 				continue;
 			}
-			if (setValue(el, values[key])) {
-				filled.push({key:key, selector:buildSelector(el), type:(el.type||el.tagName.toLowerCase())});
+			if (setValue(c.el, values[key])) {
+				filled.push({key:key, selector:buildSelector(c.el), type:(c.el.type||c.el.tagName.toLowerCase()), shadow_host: c.host ? (c.host.id || c.host.getAttribute('aria-label') || '') : ''});
 			} else {
 				skipped.push(key);
 			}
