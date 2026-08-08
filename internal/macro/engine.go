@@ -366,6 +366,18 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		return responseToGojaValue(vm, resp, "network_save")
 	})
 
+	// network_idle(timeoutMs?) → dispatch "network-idle"
+	vm.Set("network_idle", func(call goja.FunctionCall) goja.Value {
+		params := map[string]any{}
+		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			params["timeout_ms"] = arg.ToInteger()
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-network-idle", Action: "network-idle", Params: jsonParams}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "network_idle")
+	})
+
 	// screenshot(selector?, fullPage?) → dispatch "capture-screenshot"
 	vm.Set("screenshot", func(call goja.FunctionCall) goja.Value {
 		params := map[string]any{"format": "png"}

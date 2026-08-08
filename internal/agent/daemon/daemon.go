@@ -524,6 +524,8 @@ func dispatchRequest(ctx context.Context, req protocol.Request, session *Session
 		return handleAnalyzeForm(ctx, req, session, cfg)
 	case "fill-form":
 		return handleFillForm(ctx, req, session, cfg)
+	case "network-idle":
+		return handleNetworkIdle(ctx, req, session, cfg)
 	case "macro":
 		if macroHandler != nil {
 			return macroHandler(ctx, req, session, cfg)
@@ -632,6 +634,7 @@ func daemonSupportedActions() []string {
 		"fill-form-cdp",
 		"analyze-form",
 		"fill-form",
+		"network-idle",
 		"macro",
 	}
 }
@@ -2279,6 +2282,63 @@ func handleFillForm(ctx context.Context, req protocol.Request, session *Session,
 		"submitted": result.Submitted,
 		"summary":   result.Summary(),
 	})
+}
+
+// handleNetworkIdle waits for the CDP PageLifecycleEventNameNetworkAlmostIdle event.
+// Useful for pages that load data via XHR after initial DOM render (e.g. Google Flights, bahn.de).
+func handleNetworkIdle(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	var params struct {
+		TimeoutMs int `json:"timeout_ms"`
+	}
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		// no params or parse error → use defaults
+		params.TimeoutMs = 12000
+	}
+	if params.TimeoutMs <= 0 {
+		params.TimeoutMs = 12000
+	}
+
+	page, err := ensurePage(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("network-idle: %w", err))
+	}
+
+	// Enable lifecycle events (needed for networkAlmostIdle)
+	_ = proto.PageSetLifecycleEventsEnabled{Enabled: true}.Call(page)
+
+	// Wait for networkAlmostIdle with timeout
+	timeout := time.Duration(params.TimeoutMs) * time.Millisecond
+	fired := waitForNetworkIdle(page, timeout)
+
+	return successResponseWithRefs(req.ID, session, map[string]any{
+		"fired":      fired,
+		"timeout_ms": params.TimeoutMs,
+	})
+}
+
+// waitForNetworkIdle blocks until NetworkAlmostIdle fires or timeout.
+// Pattern from KleinKai renderfetch.
+func waitForNetworkIdle(page *rod.Page, timeout time.Duration) bool {
+	done := make(chan struct{})
+	var fired bool
+	go func() {
+		defer func() { _ = recover() }()
+		defer close(done)
+		wait := page.Timeout(timeout).EachEvent(func(e *proto.PageLifecycleEvent) bool {
+			if e.Name == proto.PageLifecycleEventNameNetworkAlmostIdle {
+				fired = true
+				return true
+			}
+			return false
+		})
+		wait()
+	}()
+	select {
+	case <-done:
+		return fired
+	case <-time.After(timeout + 1*time.Second):
+		return false
+	}
 }
 
 // handleFillFormCDP fills form fields using only trusted CDP Input events.
