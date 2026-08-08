@@ -99,7 +99,7 @@ func (r *Runner) Run(code string) (map[string]any, error) {
 	return map[string]any{"value": result}, nil
 }
 
-// registerGlobals registers all 8 global functions in the VM.
+// registerGlobals registers all 17 global functions in the VM.
 func (r *Runner) registerGlobals(ctx context.Context) {
 	vm := r.vm
 
@@ -230,6 +230,50 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		}
 		params, _ := json.Marshal(map[string]any{"field": field})
 		req := protocol.Request{Version: 1, ID: "macro-get", Action: "get", Params: params}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp)
+	})
+
+	// analyze_form(selector?) → dispatch "analyze-form"
+	vm.Set("analyze_form", func(call goja.FunctionCall) goja.Value {
+		params := map[string]any{}
+		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			params["selector"] = arg.String()
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-analyze-form", Action: "analyze-form", Params: jsonParams}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp)
+	})
+
+	// detect_changes() → dispatch "detect-changes"
+	vm.Set("detect_changes", func(call goja.FunctionCall) goja.Value {
+		params, _ := json.Marshal(map[string]any{})
+		req := protocol.Request{Version: 1, ID: "macro-detect-changes", Action: "detect-changes", Params: params}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp)
+	})
+
+	// content(selector?) → dispatch "content"
+	vm.Set("content", func(call goja.FunctionCall) goja.Value {
+		params := map[string]any{}
+		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			params["selector"] = arg.String()
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-content", Action: "content", Params: jsonParams}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp)
+	})
+
+	// capture_markdown(selector?) → dispatch "capture-markdown"
+	vm.Set("capture_markdown", func(call goja.FunctionCall) goja.Value {
+		params := map[string]any{}
+		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			params["selector"] = arg.String()
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-capture-markdown", Action: "capture-markdown", Params: jsonParams}
 		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
 		return responseToGojaValue(vm, resp)
 	})
