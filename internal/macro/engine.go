@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/dop251/goja"
@@ -85,7 +88,7 @@ func (r *Runner) Run(code string) (map[string]any, error) {
 
 	val, err := vm.RunString(code)
 	if err != nil {
-		return nil, fmt.Errorf("macro: %w", err)
+		return nil, fmt.Errorf("macro execution failed: %w", err)
 	}
 
 	result := exportValue(val)
@@ -99,7 +102,7 @@ func (r *Runner) Run(code string) (map[string]any, error) {
 	return map[string]any{"value": result}, nil
 }
 
-// registerGlobals registers all 17 global functions in the VM.
+// registerGlobals registers all 19 global functions in the VM.
 func (r *Runner) registerGlobals(ctx context.Context) {
 	vm := r.vm
 
@@ -109,7 +112,7 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		params, _ := json.Marshal(map[string]any{"url": url})
 		req := protocol.Request{Version: 1, ID: "macro-open", Action: "open", Params: params}
 		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
-		return responseToGojaValue(vm, resp)
+		return responseToGojaValue(vm, resp, "open")
 	})
 
 	// settle(ms) → dispatch "settle"
@@ -121,7 +124,7 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		params, _ := json.Marshal(map[string]any{"timeout_ms": ms})
 		req := protocol.Request{Version: 1, ID: "macro-settle", Action: "settle", Params: params}
 		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
-		return responseToGojaValue(vm, resp)
+		return responseToGojaValue(vm, resp, "settle")
 	})
 
 	// fill_form_cdp(values) → dispatch "fill-form-cdp"
@@ -131,7 +134,7 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		params, _ := json.Marshal(map[string]any{"values": string(valuesJSON)})
 		req := protocol.Request{Version: 1, ID: "macro-fill-form-cdp", Action: "fill-form-cdp", Params: params}
 		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
-		return responseToGojaValue(vm, resp)
+		return responseToGojaValue(vm, resp, "fill-form-cdp")
 	})
 
 	// evaluate(code) → dispatch "evaluate"
@@ -140,7 +143,7 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		params, _ := json.Marshal(map[string]any{"script": code})
 		req := protocol.Request{Version: 1, ID: "macro-evaluate", Action: "evaluate", Params: params}
 		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
-		return responseToGojaValue(vm, resp)
+		return responseToGojaValue(vm, resp, "evaluate")
 	})
 
 	// snapshot() → dispatch "snapshot"
@@ -148,7 +151,7 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		params, _ := json.Marshal(map[string]any{})
 		req := protocol.Request{Version: 1, ID: "macro-snapshot", Action: "snapshot", Params: params}
 		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
-		return responseToGojaValue(vm, resp)
+		return responseToGojaValue(vm, resp, "snapshot")
 	})
 
 	// wait(selector, ms) → dispatch "wait"
@@ -161,7 +164,7 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		jsonParams, _ := json.Marshal(params)
 		req := protocol.Request{Version: 1, ID: "macro-wait", Action: "wait", Params: jsonParams}
 		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
-		return responseToGojaValue(vm, resp)
+		return responseToGojaValue(vm, resp, "wait")
 	})
 
 	// sleep(ms) → time.Sleep directly (no dispatch)
@@ -178,13 +181,50 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		return goja.Undefined()
 	})
 
+	// load_template(name, params) → loads template, substitutes, executes
+	vm.Set("load_template", func(call goja.FunctionCall) goja.Value {
+		name := call.Argument(0).String()
+		home, _ := os.UserHomeDir()
+		tmplDir := filepath.Join(home, ".hermes", "skills", "devops", "roderik-goja-automation", "templates")
+		tmplPath := filepath.Join(tmplDir, name+".js")
+
+		code, err := os.ReadFile(tmplPath)
+		if err != nil {
+			panic(vm.NewGoError(fmt.Errorf("load_template: %s: %w", name, err)))
+		}
+
+		codeStr := string(code)
+
+		// Substitute {{KEY}} with param values
+		if arg := call.Argument(1); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			paramsObj := arg.ToObject(vm)
+			for _, key := range paramsObj.Keys() {
+				placeholder := "{{" + key + "}}"
+				val := paramsObj.Get(key)
+				if !goja.IsUndefined(val) && !goja.IsNull(val) {
+					codeStr = strings.ReplaceAll(codeStr, placeholder, val.String())
+				}
+			}
+		}
+
+		log.Printf("[MACRO] load_template: %s (%d bytes)", name, len(codeStr))
+
+		// Wrap in IIFE so return statements work (goja ES5.1)
+		wrapped := "(function(){" + codeStr + "})()"
+		result, err := r.vm.RunString(wrapped)
+		if err != nil {
+			panic(vm.NewGoError(fmt.Errorf("load_template %s: %w", name, err)))
+		}
+		return result
+	})
+
 	// click(target) → dispatch "click"
 	vm.Set("click", func(call goja.FunctionCall) goja.Value {
 		target := call.Argument(0).String()
 		params, _ := json.Marshal(map[string]any{"target": target})
 		req := protocol.Request{Version: 1, ID: "macro-click", Action: "click", Params: params}
 		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
-		return responseToGojaValue(vm, resp)
+		return responseToGojaValue(vm, resp, "click")
 	})
 
 	// press(key) → dispatch "press"
@@ -193,7 +233,7 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		params, _ := json.Marshal(map[string]any{"key": key})
 		req := protocol.Request{Version: 1, ID: "macro-press", Action: "press", Params: params}
 		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
-		return responseToGojaValue(vm, resp)
+		return responseToGojaValue(vm, resp, "press")
 	})
 
 	// mouse_click(x, y, button, count) → dispatch "mouse-click"
@@ -210,7 +250,7 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		jsonParams, _ := json.Marshal(params)
 		req := protocol.Request{Version: 1, ID: "macro-mouse-click", Action: "mouse-click", Params: jsonParams}
 		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
-		return responseToGojaValue(vm, resp)
+		return responseToGojaValue(vm, resp, "mouse-click")
 	})
 
 	// scroll_into_view(selector) → dispatch "scroll-into-view"
@@ -219,7 +259,7 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		params, _ := json.Marshal(map[string]any{"selector": selector})
 		req := protocol.Request{Version: 1, ID: "macro-scroll-into-view", Action: "scroll-into-view", Params: params}
 		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
-		return responseToGojaValue(vm, resp)
+		return responseToGojaValue(vm, resp, "scroll-into-view")
 	})
 
 	// get(field) → dispatch "get" (title, url)
@@ -231,7 +271,7 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		params, _ := json.Marshal(map[string]any{"field": field})
 		req := protocol.Request{Version: 1, ID: "macro-get", Action: "get", Params: params}
 		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
-		return responseToGojaValue(vm, resp)
+		return responseToGojaValue(vm, resp, "get")
 	})
 
 	// analyze_form(selector?) → dispatch "analyze-form"
@@ -243,7 +283,7 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		jsonParams, _ := json.Marshal(params)
 		req := protocol.Request{Version: 1, ID: "macro-analyze-form", Action: "analyze-form", Params: jsonParams}
 		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
-		return responseToGojaValue(vm, resp)
+		return responseToGojaValue(vm, resp, "analyze-form")
 	})
 
 	// detect_changes() → dispatch "detect-changes"
@@ -251,7 +291,7 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		params, _ := json.Marshal(map[string]any{})
 		req := protocol.Request{Version: 1, ID: "macro-detect-changes", Action: "detect-changes", Params: params}
 		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
-		return responseToGojaValue(vm, resp)
+		return responseToGojaValue(vm, resp, "detect-changes")
 	})
 
 	// content(selector?) → dispatch "content"
@@ -263,7 +303,7 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		jsonParams, _ := json.Marshal(params)
 		req := protocol.Request{Version: 1, ID: "macro-content", Action: "content", Params: jsonParams}
 		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
-		return responseToGojaValue(vm, resp)
+		return responseToGojaValue(vm, resp, "content")
 	})
 
 	// capture_markdown(selector?) → dispatch "capture-markdown"
@@ -275,15 +315,62 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		jsonParams, _ := json.Marshal(params)
 		req := protocol.Request{Version: 1, ID: "macro-capture-markdown", Action: "capture-markdown", Params: jsonParams}
 		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
-		return responseToGojaValue(vm, resp)
+		return responseToGojaValue(vm, resp, "capture-markdown")
+	})
+
+	// screenshot(selector?, fullPage?) → dispatch "capture-screenshot"
+	vm.Set("screenshot", func(call goja.FunctionCall) goja.Value {
+		params := map[string]any{"format": "png"}
+		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			params["selector"] = arg.String()
+		}
+		if arg := call.Argument(1); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			params["full_page"] = arg.ToBoolean()
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-screenshot", Action: "capture-screenshot", Params: jsonParams}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "capture-screenshot")
+	})
+
+	// retry(fn, opts) → retries fn up to N times with delay
+	vm.Set("retry", func(call goja.FunctionCall) goja.Value {
+		fn, ok := goja.AssertFunction(call.Argument(0))
+		if !ok {
+			panic(vm.NewGoError(fmt.Errorf("retry: first argument must be a function")))
+		}
+		attempts := int64(3)
+		delay := int64(1000)
+		if arg := call.Argument(1); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			opts := arg.ToObject(vm)
+			if a := opts.Get("attempts"); !goja.IsUndefined(a) {
+				attempts = a.ToInteger()
+			}
+			if d := opts.Get("delay"); !goja.IsUndefined(d) {
+				delay = d.ToInteger()
+			}
+		}
+		var lastErr error
+		for i := int64(0); i < attempts; i++ {
+			if i > 0 {
+				time.Sleep(time.Duration(delay) * time.Millisecond)
+			}
+			result, err := fn(goja.Undefined())
+			if err == nil {
+				return result
+			}
+			lastErr = err
+			log.Printf("[MACRO] retry attempt %d/%d failed: %v", i+1, attempts, err)
+		}
+		panic(vm.NewGoError(fmt.Errorf("retry: all %d attempts failed: %w", attempts, lastErr)))
 	})
 }
 
 // responseToGojaValue converts a protocol.Response to a goja.Value.
 // Panics on error responses (goja-friendly).
-func responseToGojaValue(vm *goja.Runtime, resp protocol.Response) goja.Value {
+func responseToGojaValue(vm *goja.Runtime, resp protocol.Response, actionName string) goja.Value {
 	if resp.Error != "" {
-		panic(vm.NewGoError(fmt.Errorf("dispatch error: %s", resp.Error)))
+		panic(vm.NewGoError(fmt.Errorf("dispatch error [%s]: %s", actionName, resp.Error)))
 	}
 	if resp.Success != nil && *resp.Success {
 		var result map[string]any

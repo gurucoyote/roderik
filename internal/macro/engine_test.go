@@ -151,7 +151,7 @@ func TestRunGlobalsExist(t *testing.T) {
 	r := NewRunner(session, cfg)
 
 	// All globals must exist as functions
-	for _, name := range []string{"open", "settle", "fill_form_cdp", "evaluate", "snapshot", "wait", "sleep", "log", "click", "press", "mouse_click", "scroll_into_view", "get", "analyze_form", "detect_changes", "content", "capture_markdown"} {
+	for _, name := range []string{"open", "settle", "fill_form_cdp", "evaluate", "snapshot", "wait", "sleep", "log", "load_template", "click", "press", "mouse_click", "scroll_into_view", "get", "analyze_form", "detect_changes", "content", "capture_markdown", "screenshot", "retry"} {
 		v, err := r.vm.RunString("typeof " + name)
 		if err != nil {
 			t.Errorf("checking %s: %v", name, err)
@@ -170,7 +170,7 @@ func TestResponseToGojaValueSuccess(t *testing.T) {
 	resp := protocol.Response{
 		Version: 1, ID: "test", Success: &success, Data: data,
 	}
-	v := responseToGojaValue(vm, resp)
+	v := responseToGojaValue(vm, resp, "test")
 	if v == nil {
 		t.Fatal("expected non-nil value")
 	}
@@ -190,7 +190,7 @@ func TestResponseToGojaValueError(t *testing.T) {
 			t.Error("expected panic on error response")
 		}
 	}()
-	responseToGojaValue(vm, resp)
+	responseToGojaValue(vm, resp, "test")
 }
 
 func TestRunTimeout(t *testing.T) {
@@ -222,5 +222,36 @@ func TestRunSleepGlobal(t *testing.T) {
 	}
 	if result == nil || result["slept"] != true {
 		t.Errorf("expected slept=true, got %v", result)
+	}
+}
+
+func TestRunRetryGlobal(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	// Test 1: retry with function that succeeds immediately
+	result, err := r.Run(`
+		var attempt = 0;
+		retry(function() {
+			attempt++;
+			return {ok: true, attempt: attempt};
+		}, {attempts: 3, delay: 10})
+	`)
+	if err != nil {
+		t.Fatalf("retry with immediate success should not error: %v", err)
+	}
+	if result == nil || result["ok"] != true {
+		t.Errorf("expected ok=true, got %v", result)
+	}
+
+	// Test 2: retry with function that always fails
+	_, err = r.Run(`
+		retry(function() {
+			throw new Error("always fails");
+		}, {attempts: 2, delay: 10})
+	`)
+	if err == nil {
+		t.Fatal("retry with always-failing function should error")
 	}
 }
