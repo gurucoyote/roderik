@@ -563,6 +563,19 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 				`{"command":"fill_form","args":{"selector":"#signup","values":{"Country":"DE"},"submit":true}}`,
 			},
 		},
+		{
+			Command:         "macro",
+			Summary:         "Execute JavaScript macro in goja sandbox",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "macro",
+			Params: map[string]any{
+				"code": map[string]any{"type": "string", "required": true},
+			},
+			Examples: []string{
+				`{"command":"macro","args":{"code":"open('https://example.com'); return snapshot();"}}`,
+			},
+		},
 	}
 	sort.Slice(commands, func(i, j int) bool {
 		return commands[i].Command < commands[j].Command

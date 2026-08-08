@@ -72,7 +72,15 @@ var (
 	}
 	daemonEnsureMutationCounter = ensureMutationCounter
 	daemonReadSettleState       = readSettleState
+
+	// macroHandler is registered by the internal/macro package via RegisterMacroHandler.
+	macroHandler func(context.Context, protocol.Request, *Session, Config) protocol.Response
 )
+
+// RegisterMacroHandler registers the macro handler from internal/macro.
+func RegisterMacroHandler(fn func(context.Context, protocol.Request, *Session, Config) protocol.Response) {
+	macroHandler = fn
+}
 
 type Config struct {
 	Session      string
@@ -516,6 +524,11 @@ func dispatchRequest(ctx context.Context, req protocol.Request, session *Session
 		return handleAnalyzeForm(ctx, req, session, cfg)
 	case "fill-form":
 		return handleFillForm(ctx, req, session, cfg)
+	case "macro":
+		if macroHandler != nil {
+			return macroHandler(ctx, req, session, cfg)
+		}
+		return errorResponse(req.ID, fmt.Errorf("macro engine not registered"))
 	default:
 		return errorResponse(req.ID, fmt.Errorf("unknown action %q", req.Action))
 	}
@@ -613,6 +626,7 @@ func daemonSupportedActions() []string {
 		"fill-form-cdp",
 		"analyze-form",
 		"fill-form",
+		"macro",
 	}
 }
 

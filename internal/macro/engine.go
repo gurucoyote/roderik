@@ -12,6 +12,40 @@ import (
 	"roderik/internal/agent/protocol"
 )
 
+// HandleMacro is the daemon handler for the "macro" action.
+// Registered via daemon.RegisterMacroHandler in init().
+func HandleMacro(ctx context.Context, req protocol.Request, session *daemon.Session, cfg daemon.Config) protocol.Response {
+	var params struct {
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("macro: %w", err))
+	}
+	runner := NewRunner(session, cfg)
+	result, err := runner.Run(params.Code)
+	if err != nil {
+		return errorResponse(req.ID, fmt.Errorf("macro: %w", err))
+	}
+	data, _ := json.Marshal(result)
+	return successResponse(req.ID, data)
+}
+
+// successResponse builds a protocol.Response indicating success.
+func successResponse(id string, data json.RawMessage) protocol.Response {
+	s := true
+	return protocol.Response{Version: 1, ID: id, Success: &s, Data: data}
+}
+
+// errorResponse builds a protocol.Response indicating failure.
+func errorResponse(id string, err error) protocol.Response {
+	s := false
+	return protocol.Response{Version: 1, ID: id, Success: &s, Error: err.Error()}
+}
+
+func init() {
+	daemon.RegisterMacroHandler(HandleMacro)
+}
+
 // Runner executes JavaScript macros in a sandboxed goja VM
 // with Roderik commands available as global functions.
 type Runner struct {

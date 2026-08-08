@@ -236,6 +236,12 @@ func runMCPAgentRunTool(ctx context.Context, runtime *mcpDaemonRuntime, input ma
 			return nil, err
 		}
 		return mcp.NewToolResultText(text), nil
+	case "macro":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "macro", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
 	default:
 		return nil, fmt.Errorf("agent_run: command %q not implemented", command)
 	}
