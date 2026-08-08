@@ -151,7 +151,7 @@ func TestRunGlobalsExist(t *testing.T) {
 	r := NewRunner(session, cfg)
 
 	// All globals must exist as functions
-	for _, name := range []string{"open", "settle", "fill_form_cdp", "evaluate", "snapshot", "wait", "sleep", "log"} {
+	for _, name := range []string{"open", "settle", "fill_form_cdp", "evaluate", "snapshot", "wait", "sleep", "log", "click", "press", "mouse_click", "scroll_into_view", "get"} {
 		v, err := r.vm.RunString("typeof " + name)
 		if err != nil {
 			t.Errorf("checking %s: %v", name, err)

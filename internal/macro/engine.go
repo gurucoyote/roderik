@@ -177,6 +177,62 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		log.Printf("[MACRO] %s", msg)
 		return goja.Undefined()
 	})
+
+	// click(target) → dispatch "click"
+	vm.Set("click", func(call goja.FunctionCall) goja.Value {
+		target := call.Argument(0).String()
+		params, _ := json.Marshal(map[string]any{"target": target})
+		req := protocol.Request{Version: 1, ID: "macro-click", Action: "click", Params: params}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp)
+	})
+
+	// press(key) → dispatch "press"
+	vm.Set("press", func(call goja.FunctionCall) goja.Value {
+		key := call.Argument(0).String()
+		params, _ := json.Marshal(map[string]any{"key": key})
+		req := protocol.Request{Version: 1, ID: "macro-press", Action: "press", Params: params}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp)
+	})
+
+	// mouse_click(x, y, button, count) → dispatch "mouse-click"
+	vm.Set("mouse_click", func(call goja.FunctionCall) goja.Value {
+		x := call.Argument(0).ToFloat()
+		y := call.Argument(1).ToFloat()
+		params := map[string]any{"x": x, "y": y, "button": "left", "count": 1}
+		if arg := call.Argument(2); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			params["button"] = arg.String()
+		}
+		if arg := call.Argument(3); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			params["count"] = arg.ToInteger()
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-mouse-click", Action: "mouse-click", Params: jsonParams}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp)
+	})
+
+	// scroll_into_view(selector) → dispatch "scroll-into-view"
+	vm.Set("scroll_into_view", func(call goja.FunctionCall) goja.Value {
+		selector := call.Argument(0).String()
+		params, _ := json.Marshal(map[string]any{"selector": selector})
+		req := protocol.Request{Version: 1, ID: "macro-scroll-into-view", Action: "scroll-into-view", Params: params}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp)
+	})
+
+	// get(field) → dispatch "get" (title, url)
+	vm.Set("get", func(call goja.FunctionCall) goja.Value {
+		field := "title"
+		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			field = arg.String()
+		}
+		params, _ := json.Marshal(map[string]any{"field": field})
+		req := protocol.Request{Version: 1, ID: "macro-get", Action: "get", Params: params}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp)
+	})
 }
 
 // responseToGojaValue converts a protocol.Response to a goja.Value.
