@@ -133,3 +133,5 @@
 2026-03-07: Exposed daemon interaction actions click/fill/type/press/wait through MCP agent_help/agent_run, added JSON daemon passthrough helper, and covered registry/dispatch/validation with tests; ./cache-and-test.sh passes.
 2026-03-07: Exposed remaining existing daemon session/state actions through MCP agent_help/agent_run: pages/use/sync/bring_to_front/close_tab/close_empty/cleanup/ping/close/get; added help/dispatch/validation tests; ./cache-and-test.sh passes.
 2026-03-07: Added native mouse-move and mouse-click actions to daemon, agent-client, and MCP command-bus surfaces with validation/tests; ./cache-and-test.sh passes.
+2026-04-26: Closed roderik-9j2 after adding MCP command-bus exposure for analyze-form + fill-form (registry entries in agent_help, dispatch in agent_run, tests).
+2026-04-26: Closed roderik-519 after adding 4 settle error-path unit tests via test seams (nil page, observer install failure, context cancel, zero-mutation shortcut).

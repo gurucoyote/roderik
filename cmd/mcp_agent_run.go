@@ -86,6 +86,24 @@ func runMCPAgentRunTool(ctx context.Context, runtime *mcpDaemonRuntime, input ma
 			return nil, err
 		}
 		return mcp.NewToolResultText(text), nil
+	case "detect_changes":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "detect-changes", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
+	case "scroll_into_view":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "scroll-into-view", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
+	case "fill_form_cdp":
+		text, err := runMCPJSONDaemonTool(ctx, runtime, "fill-form-cdp", args)
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(text), nil
 	case "analyze_form":
 		text, err := runMCPJSONDaemonTool(ctx, runtime, "analyze-form", args)
 		if err != nil {

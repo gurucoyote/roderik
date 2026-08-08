@@ -50,19 +50,52 @@ func FillScript(values map[string]string, scopeSelector string, submit bool) str
 			return '';
 		}
 
+		// Recursively collect all inputs, including those inside shadow DOMs
+		function collectInputs(root, inputs) {
+			root.querySelectorAll('input, select, textarea').forEach(function(el) {
+				inputs.push({el: el, host: null});
+			});
+			// Only pierce shadow DOMs of custom elements (tag contains hyphen)
+			var all = root.querySelectorAll('*');
+			for (var i = 0; i < all.length; i++) {
+				var el = all[i];
+				if (el.tagName.indexOf('-') !== -1 && el.shadowRoot) {
+					el.shadowRoot.querySelectorAll('input, select, textarea').forEach(function(sEl) {
+						inputs.push({el: sEl, host: el});
+					});
+				}
+			}
+		}
+
+		// Get label-like text for an element, checking host's aria-label too
+		function getFieldLabel(el, host) {
+			const texts = [
+				getLabelText(el),
+				el.name || '',
+				el.placeholder || '',
+				el.getAttribute('aria-label') || '',
+				el.id || ''
+			];
+			if (host) {
+				texts.push(host.getAttribute('aria-label') || '');
+				texts.push(host.id || '');
+				if (host.id) {
+					const lbl = scope.querySelector('label[for="' + host.id + '"]');
+					if (lbl) texts.push(lbl.textContent.trim());
+				}
+			}
+			return texts.map(function(t) { return t.toLowerCase().trim(); });
+		}
+
 		function findField(key) {
 			const k = key.toLowerCase();
-			const candidates = scope.querySelectorAll('input, select, textarea');
-			for (const c of candidates) {
-				const texts = [
-					getLabelText(c),
-					c.name || '',
-					c.placeholder || '',
-					c.getAttribute('aria-label') || '',
-					c.id || ''
-				].map(t => t.toLowerCase().trim());
-				for (const t of texts) {
-					if (t === k || t.includes(k)) return c;
+			const candidates = [];
+			collectInputs(scope, candidates);
+			for (var i = 0; i < candidates.length; i++) {
+				const c = candidates[i];
+				const texts = getFieldLabel(c.el, c.host);
+				for (var j = 0; j < texts.length; j++) {
+					if (texts[j] === k || texts[j].includes(k)) return c.el;
 				}
 			}
 			return null;
@@ -81,7 +114,6 @@ func FillScript(values map[string]string, scopeSelector string, submit bool) str
 					}
 				}
 				if (!found) {
-					// try case-insensitive
 					const vl = val.toLowerCase();
 					for (const opt of el.options) {
 						if (opt.value.toLowerCase() === vl || opt.text.toLowerCase() === vl) {
@@ -124,8 +156,7 @@ func FillScript(values map[string]string, scopeSelector string, submit bool) str
 
 		function buildSelector(el) {
 			if (el.id) return '#' + el.id;
-			if (el.name) return el.tagName.toLowerCase() + '[name="' + el.name + '"]'
-			;
+			if (el.name) return el.tagName.toLowerCase() + '[name="' + el.name + '"]';
 			if (el.className) return el.tagName.toLowerCase() + '.' + el.className.split(' ')[0];
 			return el.tagName.toLowerCase();
 		}

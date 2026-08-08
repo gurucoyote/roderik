@@ -202,6 +202,9 @@ func agentClientActionHelpRegistry() []agentClientActionHelp {
 		{Action: "close", Summary: "Close daemon session/browser", Examples: []string{"roderik agent-client close"}},
 		{Action: "find-best", Summary: "Find best element matching a semantic intent", Examples: []string{"roderik agent-client find-best --intent submit_form"}},
 		{Action: "act", Summary: "Execute semantic action (find + click/focus)", Examples: []string{"roderik agent-client act --intent accept_cookies"}},
+		{Action: "detect-changes", Summary: "Snapshot DOM fingerprint and compare with previous call", Examples: []string{"roderik agent-client detect-changes"}},
+		{Action: "fill-form-cdp", Summary: "Fill form fields using trusted CDP Input events", Examples: []string{`roderik agent-client fill-form-cdp --values '{"Email":"a@b.com"}'`}},
+		{Action: "scroll-into-view", Summary: "Scroll element into viewport via CDP DOM API", Examples: []string{"roderik agent-client scroll-into-view \"#email\""}},
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i].Action < entries[j].Action

@@ -84,6 +84,12 @@ func ParseCommand(args []string) (ParsedCommand, error) {
 		return parseSettle(args[1:])
 	case "select":
 		return parseSelect(args[1:])
+	case "scroll-into-view":
+		return parseScrollIntoView(args[1:])
+	case "fill-form-cdp":
+		return parseFillFormCDP(args[1:])
+	case "detect-changes":
+		return ParsedCommand{Action: "detect-changes"}, nil
 	case "scroll":
 		return parseScroll(args[1:])
 	default:
@@ -228,6 +234,13 @@ func parseMouseClick(args []string) (ParsedCommand, error) {
 			return ParsedCommand{}, fmt.Errorf("mouse-click: invalid count %q", args[3])
 		}
 		params["count"] = count
+	}
+	if len(args) > 4 {
+		retry, err := strconv.Atoi(strings.TrimSpace(args[4]))
+		if err != nil {
+			return ParsedCommand{}, fmt.Errorf("mouse-click: invalid retry %q", args[4])
+		}
+		params["retry"] = retry
 	}
 	return ParsedCommand{Action: "mouse-click", Params: params}, nil
 }
@@ -657,6 +670,32 @@ func parseSettle(args []string) (ParsedCommand, error) {
 		params["quiet_window_ms"] = *quietMs
 	}
 	return ParsedCommand{Action: "settle", Params: params}, nil
+}
+
+func parseScrollIntoView(args []string) (ParsedCommand, error) {
+	if len(args) < 1 {
+		return ParsedCommand{}, fmt.Errorf("scroll-into-view requires selector")
+	}
+	return ParsedCommand{Action: "scroll-into-view", Params: map[string]any{"selector": args[0]}}, nil
+}
+
+func parseFillFormCDP(args []string) (ParsedCommand, error) {
+	fs := flag.NewFlagSet("fill-form-cdp", flag.ContinueOnError)
+	fs.SetOutput(ioDiscard{})
+	values := fs.String("values", "", "JSON object of field values")
+	selector := fs.String("selector", "", "scope to a specific form selector")
+	submit := fs.Bool("submit", false, "click submit after filling")
+	if err := fs.Parse(args); err != nil {
+		return ParsedCommand{}, err
+	}
+	if *values == "" {
+		return ParsedCommand{}, fmt.Errorf("fill-form-cdp requires --values")
+	}
+	return ParsedCommand{Action: "fill-form-cdp", Params: map[string]any{
+		"values":   *values,
+		"selector": *selector,
+		"submit":   *submit,
+	}}, nil
 }
 
 type ioDiscard struct{}

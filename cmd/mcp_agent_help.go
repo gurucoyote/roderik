@@ -202,9 +202,11 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 				"y":      map[string]any{"type": "number", "required": true},
 				"button": map[string]any{"type": "string", "required": false},
 				"count":  map[string]any{"type": "number", "required": false},
+				"retry":  map[string]any{"type": "number", "required": false},
 			},
 			Examples: []string{
 				`{"command":"mouse_click","args":{"x":120,"y":240}}`,
+				`{"command":"mouse_click","args":{"x":120,"y":240,"retry":3}}`,
 				`{"command":"mouse_click","args":{"x":120,"y":240,"button":"right","count":2}}`,
 			},
 		},
@@ -503,6 +505,46 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 			Examples: []string{
 				`{"command":"analyze_form","args":{}}`,
 				`{"command":"analyze_form","args":{"selector":"#login"}}`,
+			},
+		},
+		{
+			Command:         "detect_changes",
+			Summary:         "Snapshot DOM fingerprint and compare with previous call",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "detect-changes",
+			Examples: []string{
+				`{"command":"detect_changes"}`,
+			},
+		},
+		{
+			Command:         "scroll_into_view",
+			Summary:         "Scroll element into view using CDP DOM.scrollIntoViewIfNeeded",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "scroll-into-view",
+			Params: map[string]any{
+				"selector": map[string]any{"type": "string", "required": true},
+			},
+			Examples: []string{
+				`{"command":"scroll_into_view","args":{"selector":"#email"}}`,
+				`{"command":"scroll_into_view","args":{"selector":"button.add-to-cart"}}`,
+			},
+		},
+		{
+			Command:         "fill_form_cdp",
+			Summary:         "Fill form fields using only trusted CDP Input events (no JS dispatchEvent)",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "fill-form-cdp",
+			Params: map[string]any{
+				"values":   map[string]any{"type": "object", "required": true},
+				"selector": map[string]any{"type": "string", "required": false},
+				"submit":   map[string]any{"type": "boolean", "required": false},
+			},
+			Examples: []string{
+				`{"command":"fill_form_cdp","args":{"values":{"Email":"a@b.com"}}}`,
+				`{"command":"fill_form_cdp","args":{"selector":"#signup","values":{"Country":"DE"},"submit":true}}`,
 			},
 		},
 		{

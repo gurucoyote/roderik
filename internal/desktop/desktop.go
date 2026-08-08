@@ -53,6 +53,10 @@ func AttachToWindowsChrome(ctx context.Context, cfg AttachConfig) (AttachResult,
 	}
 
 	userDataDir := userDataRoot + `\` + profileDirName
+	// If profileDirName looks like an absolute Windows path (C:\...), use it directly
+	if len(profileDirName) >= 3 && profileDirName[1] == ':' && profileDirName[2] == '\\' {
+		userDataDir = profileDirName
+	}
 	logf("using Windows user-data-dir = %s\n", userDataDir)
 
 	if wsURL, hostUsed, ok := devToolsFromActivePortForProfile(logf, userDataDir); ok {
@@ -545,8 +549,14 @@ func buildWindowsChromeLaunchArgsForPort(_ string, userDataDir, debugPort string
 		"--user-data-dir=" + userDataDir,
 		"--no-first-run",
 		"--no-default-browser-check",
-		"--window-position=40,40",
-		"--window-size=1200,900",
+	}
+	if os.Getenv("RODERIK_DESKTOP_MINIMIZED") == "1" {
+		args = append(args, "--start-minimized")
+	} else {
+		args = append(args,
+			"--window-position=40,40",
+			"--window-size=1200,900",
+		)
 	}
 	startURL := desktopStartURL()
 	if strings.TrimSpace(os.Getenv("RODERIK_DESKTOP_TABBED")) == "" {
