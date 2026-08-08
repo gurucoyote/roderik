@@ -108,7 +108,7 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		url := call.Argument(0).String()
 		params, _ := json.Marshal(map[string]any{"url": url})
 		req := protocol.Request{Version: 1, ID: "macro-open", Action: "open", Params: params}
-		resp := daemon.DispatchRequest(ctx, r.session, r.cfg, req)
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
 		return responseToGojaValue(vm, resp)
 	})
 
@@ -118,27 +118,28 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
 			ms = arg.ToInteger()
 		}
-		params, _ := json.Marshal(map[string]any{"timeout": ms})
+		params, _ := json.Marshal(map[string]any{"timeout_ms": ms})
 		req := protocol.Request{Version: 1, ID: "macro-settle", Action: "settle", Params: params}
-		resp := daemon.DispatchRequest(ctx, r.session, r.cfg, req)
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
 		return responseToGojaValue(vm, resp)
 	})
 
 	// fill_form_cdp(values) → dispatch "fill-form-cdp"
 	vm.Set("fill_form_cdp", func(call goja.FunctionCall) goja.Value {
-		val := call.Argument(0)
-		params, _ := json.Marshal(map[string]any{"values": val.Export()})
+		exported := call.Argument(0).Export()
+		valuesJSON, _ := json.Marshal(exported)
+		params, _ := json.Marshal(map[string]any{"values": string(valuesJSON)})
 		req := protocol.Request{Version: 1, ID: "macro-fill-form-cdp", Action: "fill-form-cdp", Params: params}
-		resp := daemon.DispatchRequest(ctx, r.session, r.cfg, req)
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
 		return responseToGojaValue(vm, resp)
 	})
 
 	// evaluate(code) → dispatch "evaluate"
 	vm.Set("evaluate", func(call goja.FunctionCall) goja.Value {
 		code := call.Argument(0).String()
-		params, _ := json.Marshal(map[string]any{"code": code})
+		params, _ := json.Marshal(map[string]any{"script": code})
 		req := protocol.Request{Version: 1, ID: "macro-evaluate", Action: "evaluate", Params: params}
-		resp := daemon.DispatchRequest(ctx, r.session, r.cfg, req)
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
 		return responseToGojaValue(vm, resp)
 	})
 
@@ -146,7 +147,7 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 	vm.Set("snapshot", func(call goja.FunctionCall) goja.Value {
 		params, _ := json.Marshal(map[string]any{})
 		req := protocol.Request{Version: 1, ID: "macro-snapshot", Action: "snapshot", Params: params}
-		resp := daemon.DispatchRequest(ctx, r.session, r.cfg, req)
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
 		return responseToGojaValue(vm, resp)
 	})
 
@@ -155,11 +156,11 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		selector := call.Argument(0).String()
 		params := map[string]any{"selector": selector}
 		if arg := call.Argument(1); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
-			params["timeout"] = arg.ToInteger()
+			params["ms"] = arg.ToInteger()
 		}
 		jsonParams, _ := json.Marshal(params)
 		req := protocol.Request{Version: 1, ID: "macro-wait", Action: "wait", Params: jsonParams}
-		resp := daemon.DispatchRequest(ctx, r.session, r.cfg, req)
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
 		return responseToGojaValue(vm, resp)
 	})
 

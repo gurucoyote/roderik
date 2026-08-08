@@ -540,6 +540,12 @@ func DispatchRequest(ctx context.Context, session *Session, cfg Config, req prot
 	})
 }
 
+// DispatchRequestUnlocked dispatches a request WITHOUT acquiring the session lock.
+// Used by macro engine globals running inside an already-locked dispatch.
+func DispatchRequestUnlocked(ctx context.Context, session *Session, cfg Config, req protocol.Request) protocol.Response {
+	return dispatchRequestWithTrace(ctx, req, session, cfg, nil)
+}
+
 func dispatchRequestWithTrace(ctx context.Context, req protocol.Request, session *Session, cfg Config, server *Server) (resp protocol.Response) {
 	start := time.Now()
 	log.Printf("[AGENT] request start id=%q action=%q desktop=%t", req.ID, req.Action, cfg.Desktop)

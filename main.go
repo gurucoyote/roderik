@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"os"
 	"roderik/cmd"
+
+	// Register macro handler via init()
+	_ "roderik/internal/macro"
 )
 
 func main() {
