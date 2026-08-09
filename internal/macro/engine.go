@@ -63,7 +63,7 @@ func NewRunner(session *daemon.Session, cfg daemon.Config) *Runner {
 	r := &Runner{
 		session: session,
 		cfg:     cfg,
-		timeout: 60 * time.Second,
+		timeout: 240 * time.Second,
 	}
 	r.vm = createVM()
 	r.registerGlobals(context.Background())
