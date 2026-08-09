@@ -2364,6 +2364,7 @@ func handleFillFormCDP(ctx context.Context, req protocol.Request, session *Sessi
 	evalRes, err := proto.RuntimeEvaluate{
 		Expression:    script,
 		ReturnByValue: true,
+		Timeout:       60000,
 	}.Call(page)
 	if err != nil {
 		return errorResponse(req.ID, fmt.Errorf("fill-form-cdp: find fields: %w", err))
@@ -2415,12 +2416,11 @@ func handleFillFormCDP(ctx context.Context, req protocol.Request, session *Sessi
 				Expression:    script,
 				ReturnByValue: true,
 			}.Call(page)
-			if evalErr == nil {
-				var result struct {
-					Value string `json:"value"`
-				}
-				raw, _ := json.Marshal(evalRes.Result.Value)
-				if json.Unmarshal(raw, &result) == nil && result.Value == "ok" {
+			// The shadow-fill script returns a raw JS string 'ok'
+			// (ReturnByValue => evalRes.Result.Value is the bare string,
+			// NOT an object like {"value":"ok"}). Parse it directly.
+			if evalErr == nil && evalRes.Result != nil {
+				if resStr := evalRes.Result.Value.Str(); resStr == "ok" {
 					filled = append(filled, forms.FilledField{
 						Key: ff.Key, Selector: ff.ShadowHost, Type: "shadow-cdp",
 					})
