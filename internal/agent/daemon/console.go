@@ -162,6 +162,21 @@ func ensurePageConsoleEvents(session *Session, page *rod.Page) {
 	})()
 }
 
+// getDeltaEntries returns console entries since the given timestamp.
+func (l *consoleEventLog) getDeltaEntries(sinceMs int64) []consoleEntry {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	all := l.snapshotUnlocked()
+	var delta []consoleEntry
+	for _, e := range all {
+		if e.TimestampMs > sinceMs {
+			delta = append(delta, e)
+		}
+	}
+	return delta
+}
+
 // --- Handlers ---
 
 func handleConsoleSetLogging(req protocol.Request, session *Session, _ Config) protocol.Response {

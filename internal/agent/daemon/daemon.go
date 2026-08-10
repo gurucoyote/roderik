@@ -112,6 +112,7 @@ type Session struct {
 	consoleMu             sync.Mutex
 	consoleEventReady     bool
 	consoleEventID        pageIdentity
+	lastConsoleSnapshotMs int64 // timestamp of last console snapshot for delta tracking
 	pageEventMu           sync.Mutex
 	// Detect-changes fingerprint for change detection between actions
 	lastFingerprint map[string]any
@@ -590,7 +591,42 @@ func dispatchRequestWithTrace(ctx context.Context, req protocol.Request, session
 		}
 		log.Printf("[AGENT] request end id=%q action=%q ok=%t dur=%s err=%q", req.ID, req.Action, ok, time.Since(start), errMsg)
 	}()
-	return dispatchRequest(ctx, req, session, cfg, server)
+	resp = dispatchRequest(ctx, req, session, cfg, server)
+
+	// Auto-capture console errors for interaction actions (P1.5)
+	if session != nil && session.ConsoleLoggingEnabled && resp.Success != nil && *resp.Success {
+		switch req.Action {
+		case "click", "fill", "type", "press", "mouse-click":
+			log := getSessionConsoleLog(session)
+			if log != nil {
+				delta := log.getDeltaEntries(session.lastConsoleSnapshotMs)
+				if len(delta) > 0 {
+					session.lastConsoleSnapshotMs = delta[len(delta)-1].TimestampMs
+				}
+				// Filter to errors/warnings only
+				var errors []consoleEntry
+				for _, e := range delta {
+					if e.Level == "error" || e.Level == "warn" {
+						errors = append(errors, e)
+					}
+				}
+				if len(errors) > 0 {
+					var data map[string]any
+					if len(resp.Data) > 0 {
+						json.Unmarshal(resp.Data, &data)
+					}
+					if data == nil {
+						data = make(map[string]any)
+					}
+					data["console_errors"] = errors
+					if enriched, err := json.Marshal(data); err == nil {
+						resp.Data = enriched
+					}
+				}
+			}
+		}
+	}
+	return resp
 }
 
 // ResetPageBinding forces the next action to re-select an active page target.
