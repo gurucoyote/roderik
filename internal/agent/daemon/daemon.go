@@ -101,6 +101,9 @@ type Session struct {
 	RefsGeneration        int
 	NetworkLog            *networkEventLog
 	NetworkLoggingEnabled bool
+	DialogPolicy          string // "accept", "reject", "block" — default "reject"
+	dialogEventReady      bool
+	dialogEventID         pageIdentity
 	pageEventID           pageIdentity
 	pageEventReady        bool
 	// Detect-changes fingerprint for change detection between actions
@@ -508,6 +511,8 @@ func dispatchRequest(ctx context.Context, req protocol.Request, session *Session
 		return handleNetworkSave(req, session)
 	case "network-set-logging":
 		return handleNetworkSetLogging(req, session)
+	case "dialog-auto":
+		return handleDialogAuto(req, session, cfg)
 	case "find-best":
 		return handleFindBest(ctx, req, session, cfg)
 	case "act":
@@ -3035,6 +3040,7 @@ func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, e
 			}
 		}
 		_ = ensurePageNetworkEvents(session, page)
+		ensurePageDialogEvents(session, page)
 		return page, nil
 	}
 	session.mu.Unlock()
@@ -3053,6 +3059,7 @@ func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, e
 					session.Page = page
 					session.mu.Unlock()
 					_ = ensurePageNetworkEvents(session, page)
+					ensurePageDialogEvents(session, page)
 					return page, nil
 				}
 			}
@@ -3072,6 +3079,7 @@ func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, e
 	session.Page = page
 	session.mu.Unlock()
 	_ = ensurePageNetworkEvents(session, page)
+	ensurePageDialogEvents(session, page)
 	return page, nil
 }
 
