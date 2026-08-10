@@ -1625,7 +1625,7 @@ func handleContent(ctx context.Context, req protocol.Request, session *Session, 
 		}
 		return successResponseWithRefs(req.ID, session, map[string]any{"html": html})
 	}
-	el, err := resolveTarget(session, params.Selector)
+	el, err := resolveTargetDesktop(ctx, session, cfg, params.Selector)
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
@@ -1656,7 +1656,7 @@ func handleCaptureMarkdown(ctx context.Context, req protocol.Request, session *S
 			return errorResponse(req.ID, fmt.Errorf("capture-markdown: select body: %w", err))
 		}
 	} else {
-		target, err = resolveTarget(session, params.Selector)
+		target, err = resolveTargetDesktop(ctx, session, cfg, params.Selector)
 		if err != nil {
 			return errorResponse(req.ID, err)
 		}

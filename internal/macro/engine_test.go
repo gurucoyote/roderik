@@ -107,8 +107,8 @@ func TestNewRunner(t *testing.T) {
 	if r == nil {
 		t.Fatal("NewRunner returned nil")
 	}
-	if r.timeout != 60*time.Second {
-		t.Errorf("expected default timeout 60s, got %v", r.timeout)
+	if r.timeout != 240*time.Second {
+		t.Errorf("expected default timeout 240s, got %v", r.timeout)
 	}
 }
 
