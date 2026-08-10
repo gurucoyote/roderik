@@ -152,7 +152,7 @@ func TestRunGlobalsExist(t *testing.T) {
 	r := NewRunner(session, cfg)
 
 	// All globals must exist as functions
-	for _, name := range []string{"open", "settle", "fill_form_cdp", "evaluate", "snapshot", "wait", "sleep", "log", "macro", "load_template", "click", "press", "type", "fill", "mouse_click", "mouse_move", "scroll_into_view", "get", "analyze_form", "detect_changes", "find_best", "act", "content", "capture_markdown", "network_list", "network_save", "network_idle", "network_set_logging", "screenshot", "retry", "assert", "dialog_auto", "dialog_list", "dialog_respond", "console_enable", "console_list", "now", "pages", "use", "close_tab", "bring_to_front"} {
+	for _, name := range []string{"open", "settle", "fill_form_cdp", "evaluate", "snapshot", "wait", "sleep", "log", "macro", "load_template", "click", "press", "type", "fill", "mouse_click", "mouse_move", "scroll_into_view", "get", "analyze_form", "detect_changes", "find_best", "act", "content", "capture_markdown", "network_list", "network_save", "network_idle", "network_set_logging", "screenshot", "retry", "assert", "dialog_auto", "dialog_list", "dialog_respond", "console_enable", "console_list", "now", "pages", "use", "close_tab", "bring_to_front", "capture_pdf", "cleanup"} {
 		v, err := r.vm.RunString("typeof " + name)
 		if err != nil {
 			t.Errorf("checking %s: %v", name, err)
@@ -459,5 +459,36 @@ func TestBringToFrontGlobalNoSession(t *testing.T) {
 	// No active page - must fail.
 	if err == nil || !strings.Contains(err.Error(), "no active page") {
 		t.Fatalf("bring_to_front() with no active page should fail, got: %v", err)
+	}
+}
+
+func TestCapturePDFGlobalNoSession(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	_, err := r.Run(`capture_pdf()`)
+	// capture_pdf may succeed (browser bootstraps on-demand like pages())
+	// or fail with "no active page". The important thing is it doesn't panic.
+	if err != nil && !strings.Contains(err.Error(), "no active page") {
+		t.Fatalf("unexpected error for capture_pdf(): %v", err)
+	}
+}
+
+func TestCleanupGlobalNoSession(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	result, err := r.Run(`cleanup()`)
+	// cleanup is no-session-safe: returns verified:true even without browser.
+	if err != nil {
+		t.Fatalf("cleanup() should not error even without session: %v", err)
+	}
+	if result == nil {
+		t.Fatal("expected non-nil result from cleanup()")
+	}
+	if v, ok := result["verified"]; !ok || v != true {
+		t.Errorf("expected verified=true, got verified=%v (ok=%v)", v, ok)
 	}
 }

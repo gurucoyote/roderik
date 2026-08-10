@@ -508,6 +508,80 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		return responseToGojaValue(vm, resp, "network_set_logging")
 	})
 
+	// cleanup() → dispatch "cleanup"
+	vm.Set("cleanup", func(call goja.FunctionCall) goja.Value {
+		params, _ := json.Marshal(map[string]any{})
+		req := protocol.Request{Version: 1, ID: "macro-cleanup", Action: "cleanup", Params: params}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "cleanup")
+	})
+
+	// capture_pdf(opts?) → dispatch "capture-pdf"
+	vm.Set("capture_pdf", func(call goja.FunctionCall) goja.Value {
+		params := map[string]any{}
+		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			opts := arg.ToObject(vm)
+			if v := opts.Get("landscape"); !goja.IsUndefined(v) {
+				params["landscape"] = v.ToBoolean()
+			}
+			if v := opts.Get("background"); !goja.IsUndefined(v) {
+				params["background"] = v.ToBoolean()
+			}
+			if v := opts.Get("header_footer"); !goja.IsUndefined(v) {
+				params["header_footer"] = v.ToBoolean()
+			}
+			if v := opts.Get("prefer_css_page_size"); !goja.IsUndefined(v) {
+				params["prefer_css_page_size"] = v.ToBoolean()
+			}
+			if v := opts.Get("tagged"); !goja.IsUndefined(v) {
+				params["tagged"] = v.ToBoolean()
+			}
+			if v := opts.Get("outline"); !goja.IsUndefined(v) {
+				params["outline"] = v.ToBoolean()
+			}
+			if v := opts.Get("page_ranges"); !goja.IsUndefined(v) {
+				params["page_ranges"] = v.String()
+			}
+			if v := opts.Get("header_template"); !goja.IsUndefined(v) {
+				params["header_template"] = v.String()
+			}
+			if v := opts.Get("footer_template"); !goja.IsUndefined(v) {
+				params["footer_template"] = v.String()
+			}
+			if v := opts.Get("scale"); !goja.IsUndefined(v) {
+				params["scale"] = v.ToFloat()
+			}
+			if v := opts.Get("paper_width"); !goja.IsUndefined(v) {
+				params["paper_width"] = v.ToFloat()
+			}
+			if v := opts.Get("paper_height"); !goja.IsUndefined(v) {
+				params["paper_height"] = v.ToFloat()
+			}
+			if v := opts.Get("margin_top"); !goja.IsUndefined(v) {
+				params["margin_top"] = v.ToFloat()
+			}
+			if v := opts.Get("margin_bottom"); !goja.IsUndefined(v) {
+				params["margin_bottom"] = v.ToFloat()
+			}
+			if v := opts.Get("margin_left"); !goja.IsUndefined(v) {
+				params["margin_left"] = v.ToFloat()
+			}
+			if v := opts.Get("margin_right"); !goja.IsUndefined(v) {
+				params["margin_right"] = v.ToFloat()
+			}
+			if v := opts.Get("return"); !goja.IsUndefined(v) {
+				params["return"] = v.String()
+			}
+			if v := opts.Get("output"); !goja.IsUndefined(v) {
+				params["output"] = v.String()
+			}
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-capture-pdf", Action: "capture-pdf", Params: jsonParams}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "capture-pdf")
+	})
+
 	// screenshot(selector?, fullPage?) → dispatch "capture-screenshot"
 	vm.Set("screenshot", func(call goja.FunctionCall) goja.Value {
 		params := map[string]any{"format": "png"}
