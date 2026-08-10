@@ -592,6 +592,43 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		return responseToGojaValue(vm, resp, "console-list")
 	})
 
+	// dialog_list(opts?) → dispatch "dialog-list"
+	vm.Set("dialog_list", func(call goja.FunctionCall) goja.Value {
+		params := map[string]any{}
+		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			opts := arg.ToObject(vm)
+			if v := opts.Get("status"); !goja.IsUndefined(v) {
+				params["status"] = v.String()
+			}
+			if v := opts.Get("limit"); !goja.IsUndefined(v) {
+				params["limit"] = v.ToInteger()
+			}
+			if v := opts.Get("tail"); !goja.IsUndefined(v) {
+				tail := v.ToBoolean()
+				params["tail"] = &tail
+			}
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-dialog-list", Action: "dialog-list", Params: jsonParams}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "dialog-list")
+	})
+
+	// dialog_respond(id, accept, text?) → dispatch "dialog-respond"
+	vm.Set("dialog_respond", func(call goja.FunctionCall) goja.Value {
+		params := map[string]any{
+			"dialog_id": call.Argument(0).String(),
+			"accept":    call.Argument(1).ToBoolean(),
+		}
+		if arg := call.Argument(2); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			params["prompt_text"] = arg.String()
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-dialog-respond", Action: "dialog-respond", Params: jsonParams}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "dialog-respond")
+	})
+
 	// assert(condition, msg?) → throws if condition is falsy
 	vm.Set("assert", func(call goja.FunctionCall) goja.Value {
 		cond := call.Argument(0)

@@ -113,7 +113,11 @@ type Session struct {
 	consoleEventReady     bool
 	consoleEventID        pageIdentity
 	lastConsoleSnapshotMs int64 // timestamp of last console snapshot for delta tracking
-	pageEventMu           sync.Mutex
+	// Dialog
+	DialogLog     *dialogEventLog
+	dialogMu      sync.Mutex
+	dialogPending map[string]chan dialogRespondRequest
+	pageEventMu   sync.Mutex
 	// Detect-changes fingerprint for change detection between actions
 	lastFingerprint map[string]any
 }
@@ -521,6 +525,10 @@ func dispatchRequest(ctx context.Context, req protocol.Request, session *Session
 		return handleNetworkSetLogging(req, session)
 	case "dialog-auto":
 		return handleDialogAuto(req, session, cfg)
+	case "dialog-list":
+		return handleDialogList(req, session, cfg)
+	case "dialog-respond":
+		return handleDialogRespond(req, session, cfg)
 	case "console-set-logging":
 		return handleConsoleSetLogging(req, session, cfg)
 	case "console-list":
