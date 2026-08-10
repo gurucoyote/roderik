@@ -2,6 +2,7 @@ package macro
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -151,7 +152,7 @@ func TestRunGlobalsExist(t *testing.T) {
 	r := NewRunner(session, cfg)
 
 	// All globals must exist as functions
-	for _, name := range []string{"open", "settle", "fill_form_cdp", "evaluate", "snapshot", "wait", "sleep", "log", "macro", "load_template", "click", "press", "mouse_click", "scroll_into_view", "get", "analyze_form", "detect_changes", "content", "capture_markdown", "network_list", "network_save", "network_idle", "screenshot", "retry", "assert", "now"} {
+	for _, name := range []string{"open", "settle", "fill_form_cdp", "evaluate", "snapshot", "wait", "sleep", "log", "macro", "load_template", "click", "press", "type", "fill", "mouse_click", "mouse_move", "scroll_into_view", "get", "analyze_form", "detect_changes", "find_best", "act", "content", "capture_markdown", "network_list", "network_save", "network_idle", "screenshot", "retry", "assert", "now"} {
 		v, err := r.vm.RunString("typeof " + name)
 		if err != nil {
 			t.Errorf("checking %s: %v", name, err)
@@ -222,6 +223,63 @@ func TestRunSleepGlobal(t *testing.T) {
 	}
 	if result == nil || result["slept"] != true {
 		t.Errorf("expected slept=true, got %v", result)
+	}
+}
+
+func TestTypeGlobalNoSession(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	_, err := r.Run(`type("@e1", "hello")`)
+	if err == nil {
+		t.Fatal("expected error for type() with no active page")
+	}
+}
+
+func TestFillGlobalNoSession(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	_, err := r.Run(`fill("@e1", "hello")`)
+	if err == nil {
+		t.Fatal("expected error for fill() with no active page")
+	}
+}
+
+func TestMouseMoveGlobalNoSession(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	_, err := r.Run(`mouse_move(100, 200)`)
+	// mouse_move may succeed (it launches the browser) or fail with "no active page"
+	// The important thing is it doesn't panic.
+	if err != nil && !strings.Contains(err.Error(), "no active page") {
+		t.Fatalf("unexpected error for mouse_move(): %v", err)
+	}
+}
+
+func TestFindBestGlobalNoSession(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	_, err := r.Run(`find_best("click")`)
+	if err == nil {
+		t.Fatal("expected error for find_best() with no active page")
+	}
+}
+
+func TestActGlobalNoSession(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	_, err := r.Run(`act("click")`)
+	if err == nil {
+		t.Fatal("expected error for act() with no active page")
 	}
 }
 

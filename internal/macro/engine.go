@@ -247,6 +247,26 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		return responseToGojaValue(vm, resp, "press")
 	})
 
+	// type(target, text) → dispatch "type"
+	vm.Set("type", func(call goja.FunctionCall) goja.Value {
+		target := call.Argument(0).String()
+		text := call.Argument(1).String()
+		params, _ := json.Marshal(map[string]any{"target": target, "text": text})
+		req := protocol.Request{Version: 1, ID: "macro-type", Action: "type", Params: params}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "type")
+	})
+
+	// fill(target, text) → dispatch "fill"
+	vm.Set("fill", func(call goja.FunctionCall) goja.Value {
+		target := call.Argument(0).String()
+		text := call.Argument(1).String()
+		params, _ := json.Marshal(map[string]any{"target": target, "text": text})
+		req := protocol.Request{Version: 1, ID: "macro-fill", Action: "fill", Params: params}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "fill")
+	})
+
 	// mouse_click(x, y, button, count) → dispatch "mouse-click"
 	vm.Set("mouse_click", func(call goja.FunctionCall) goja.Value {
 		x := call.Argument(0).ToFloat()
@@ -262,6 +282,16 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		req := protocol.Request{Version: 1, ID: "macro-mouse-click", Action: "mouse-click", Params: jsonParams}
 		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
 		return responseToGojaValue(vm, resp, "mouse-click")
+	})
+
+	// mouse_move(x, y) → dispatch "mouse-move"
+	vm.Set("mouse_move", func(call goja.FunctionCall) goja.Value {
+		x := call.Argument(0).ToFloat()
+		y := call.Argument(1).ToFloat()
+		params, _ := json.Marshal(map[string]any{"x": x, "y": y})
+		req := protocol.Request{Version: 1, ID: "macro-mouse-move", Action: "mouse-move", Params: params}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "mouse-move")
 	})
 
 	// scroll_into_view(selector) → dispatch "scroll-into-view"
@@ -303,6 +333,38 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		req := protocol.Request{Version: 1, ID: "macro-detect-changes", Action: "detect-changes", Params: params}
 		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
 		return responseToGojaValue(vm, resp, "detect-changes")
+	})
+
+	// find_best(intent, opts?) → dispatch "find-best"
+	vm.Set("find_best", func(call goja.FunctionCall) goja.Value {
+		intent := call.Argument(0).String()
+		params := map[string]any{"intent": intent}
+		if arg := call.Argument(1); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			opts := arg.ToObject(vm)
+			if s := opts.Get("scope"); !goja.IsUndefined(s) {
+				params["scope"] = s.String()
+			}
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-find-best", Action: "find-best", Params: jsonParams}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "find-best")
+	})
+
+	// act(intent, opts?) → dispatch "act"
+	vm.Set("act", func(call goja.FunctionCall) goja.Value {
+		intent := call.Argument(0).String()
+		params := map[string]any{"intent": intent}
+		if arg := call.Argument(1); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			opts := arg.ToObject(vm)
+			if s := opts.Get("scope"); !goja.IsUndefined(s) {
+				params["scope"] = s.String()
+			}
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-act", Action: "act", Params: jsonParams}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "act")
 	})
 
 	// content(selector?) → dispatch "content"
