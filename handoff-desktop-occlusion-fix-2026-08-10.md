@@ -93,3 +93,38 @@ kann parallel in anderen Apps arbeiten, waehrend Roderik weiter interagiert.
 - Test-Chrome-Instanzen auf Windows (viso-test-profile, viso-test-profile2, Ports 9300/9301)
   koennen beendet/geloescht werden.
 - Test-Skripte liegen unter /root/visovr-test/ (kann archiviert oder geloescht werden).
+
+## Folge-Problem: Daemon "Crash" auf schweren SPAs (bahn.de) - FIX 2026-08-10
+
+Nach dem Occlusion-Fix trat auf bahn.de ein separates Problem auf: Die Aktion-Handler
+(click/fill/type) hatten den `reboundDesktopPage`-Retry NUR um den AKTIONS-Fehler
+(`el.Click`/`el.Input`), aber NICHT um `resolveTarget` (das `DOMResolveNode` auf eine
+stale backend-node-Referenz ausfuehrt).
+
+Auf schweren SPAs (bahn.de, vermutlich andere React-Apps auch) fuehrt eine veraltete
+Ref dazu, dass `resolveTarget` mit "context deadline exceeded" fehlschlaegt. Der Fehler
+wurde ungefiltert zurueckgegeben - und die Session blieb so zurueck, dass der NAEHSTE
+Request "no active page" sah. Das wirkte wie ein Daemon-Crash.
+
+**Fix:** Neuer Wrapper `resolveTargetDesktop(ctx, session, cfg, target)` in
+`internal/agent/daemon/daemon.go`, der bei transienten Fehlern (context deadline, target
+closed, websocket close, ...) genau wie die Aktions-Fehler reboundet und einmal retried.
+`handleClick`, `handleFill`, `handleType` nutzen ihn jetzt. Zwei Unit-Tests dazu in
+`click_fill_rebound_test.go` (TestResolveTargetDesktopNoPage, TestResolveTargetDesktopNonDesktopNoRebound).
+
+**Verifikation (live 2026-08-10):** Der komplette bahn.de-Suchlauf (Overlay schliessen,
+Start tippen, Ziel tippen, Suchen) lief nach dem Fix end-to-end OHNE "context deadline
+exceeded" und OHNE "no active page" durch - vorher crashte er wiederholt. Beispiel:
+13:24 ab Illertissen -> 13:30 an Voehringen, 6 min, RS7.
+
+Dies ist dieselbe Klasse von transient-error-Handling wie der aeltere Fix
+(e7b40e0/bc35ac3, reboundDesktopPage fuer Aktions-Fehler) - nur jetzt auch fuer
+Aufloesungs-Fehler abgedeckt.
+
+### rod/stealth bei Desktop
+
+Nicht noetig. `stealth.Page()` wird nur bei `--stealth`-Flag aktiviert (Default aus).
+Der Desktop-Daemon verwendet KEINEN Fingerprint-Spoof; der EUA ist ein normaler
+Windows-Chrome. Die bahn.de-"ungetesteter Browser"-Meldung kommt von der sehr neuen
+Chrome-Version 151, nicht von stealth, und ist nur ein schliessbares Overlay.
+

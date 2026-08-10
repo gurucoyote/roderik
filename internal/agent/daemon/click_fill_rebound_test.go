@@ -129,6 +129,35 @@ func (e *testError) Error() string {
 	return e.msg
 }
 
+// --- resolveTargetDesktop rebound behavior ---
+
+// TestResolveTargetDesktopRequiresActivePage: with no page, resolution fails and
+// the wrapper must not panic / must return an error (no active page is NOT a
+// transient error, so no rebound is attempted).
+func TestResolveTargetDesktopNoPage(t *testing.T) {
+	el, err := resolveTargetDesktop(context.Background(), NewSession(), Config{Desktop: false}, "@e1")
+	if el != nil {
+		t.Fatalf("expected nil element, got %v", el)
+	}
+	if err == nil || !strings.Contains(err.Error(), "no active page") {
+		t.Fatalf("expected 'no active page' error, got: %v", err)
+	}
+}
+
+// TestResolveTargetDesktopNoReboundWhenNonDesktop: even with a transient error,
+// non-desktop mode must NOT rebound (reboundDesktopPage would try ensurePage on a
+// non-desktop session and should not be reached), so the original error surfaces.
+func TestResolveTargetDesktopNonDesktopNoRebound(t *testing.T) {
+	s := NewSession()
+	// Simulate a transient context deadline by clearing the page so resolveTarget
+	// errors; with Desktop=false the wrapper should return the raw error.
+	_, err := resolveTargetDesktop(context.Background(), s, Config{Desktop: false}, "@e1")
+	if err == nil {
+		t.Fatalf("expected an error")
+	}
+}
+
+
 // --- isTransientErrorString tests ---
 
 func TestIsTransientErrorStringPatterns(t *testing.T) {

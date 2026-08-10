@@ -1183,7 +1183,7 @@ func handleClick(ctx context.Context, req protocol.Request, session *Session, cf
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
-	el, err := resolveTarget(session, params.Target)
+	el, err := resolveTargetDesktop(ctx, session, cfg, params.Target)
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
@@ -1351,14 +1351,14 @@ func handleFill(ctx context.Context, req protocol.Request, session *Session, cfg
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
-	el, err := resolveTarget(session, params.Target)
+	el, err := resolveTargetDesktop(ctx, session, cfg, params.Target)
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
 	if err := el.Input(params.Text); err != nil {
 		if cfg.Desktop && isDesktopTransientError(err) {
 			if _, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
-				if el2, err2 := resolveTarget(session, params.Target); err2 == nil {
+				if el2, err2 := resolveTargetDesktop(ctx, session, cfg, params.Target); err2 == nil {
 					if err3 := el2.Input(params.Text); err3 == nil {
 						if cfg.Desktop {
 							if resp := bringPageToFront(req.ID, session); resp != nil {
@@ -1387,14 +1387,14 @@ func handleType(ctx context.Context, req protocol.Request, session *Session, cfg
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
-	el, err := resolveTarget(session, params.Target)
+	el, err := resolveTargetDesktop(ctx, session, cfg, params.Target)
 	if err != nil {
 		return errorResponse(req.ID, err)
 	}
 	if err := el.Input(params.Text); err != nil {
 		if cfg.Desktop && isDesktopTransientError(err) {
 			if _, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
-				if el2, err2 := resolveTarget(session, params.Target); err2 == nil {
+				if el2, err2 := resolveTargetDesktop(ctx, session, cfg, params.Target); err2 == nil {
 					if err3 := el2.Input(params.Text); err3 == nil {
 						if cfg.Desktop {
 							if resp := bringPageToFront(req.ID, session); resp != nil {
@@ -2947,6 +2947,27 @@ func resolveTarget(session *Session, target string) (*rod.Element, error) {
 		return snapshot.ResolveRef(page, refs, target)
 	}
 	return page.Element(target)
+}
+
+// resolveTargetDesktop resolves a target and, on a transient error (e.g. a stale
+// backend-node reference causing "context deadline exceeded" during DOMResolveNode),
+// rebinds the desktop page and retries the resolution once. Without this, stale
+// SPA pages would surface the raw resolve error and leave the session in a state
+// where the next request sees "no active page". Only a few action handlers use the
+// plain resolveTarget (via this wrapper); others call ensurePage directly.
+func resolveTargetDesktop(ctx context.Context, session *Session, cfg Config, target string) (*rod.Element, error) {
+	el, err := resolveTarget(session, target)
+	if err == nil {
+		return el, nil
+	}
+	if cfg.Desktop && isDesktopTransientError(err) {
+		if _, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
+			if el2, err2 := resolveTarget(session, target); err2 == nil {
+				return el2, nil
+			}
+		}
+	}
+	return nil, err
 }
 
 func clearRefs(session *Session) {
