@@ -549,6 +549,14 @@ func buildWindowsChromeLaunchArgsForPort(_ string, userDataDir, debugPort string
 		"--user-data-dir=" + userDataDir,
 		"--no-first-run",
 		"--no-default-browser-check",
+		// Anti-occlusion/backgrounding flags: keep visibilityState="visible" and
+		// trusted CDP Input events working even when the Chrome window is covered
+		// by other windows (user works in another app). Verified by A/B test
+		// 2026-08-10: without these, an occluded window flips to hidden and
+		// press()/mouse_click() stop landing.
+		"--disable-backgrounding-occluded-windows",
+		"--disable-renderer-backgrounding",
+		"--disable-background-timer-throttling",
 	}
 	if os.Getenv("RODERIK_DESKTOP_MINIMIZED") == "1" {
 		args = append(args, "--start-minimized")
