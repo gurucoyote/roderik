@@ -106,6 +106,13 @@ type Session struct {
 	dialogEventID         pageIdentity
 	pageEventID           pageIdentity
 	pageEventReady        bool
+	// Console
+	ConsoleLog            *consoleEventLog
+	ConsoleLoggingEnabled bool
+	consoleMu             sync.Mutex
+	consoleEventReady     bool
+	consoleEventID        pageIdentity
+	pageEventMu           sync.Mutex
 	// Detect-changes fingerprint for change detection between actions
 	lastFingerprint map[string]any
 }
@@ -513,6 +520,10 @@ func dispatchRequest(ctx context.Context, req protocol.Request, session *Session
 		return handleNetworkSetLogging(req, session)
 	case "dialog-auto":
 		return handleDialogAuto(req, session, cfg)
+	case "console-set-logging":
+		return handleConsoleSetLogging(req, session, cfg)
+	case "console-list":
+		return handleConsoleList(req, session, cfg)
 	case "find-best":
 		return handleFindBest(ctx, req, session, cfg)
 	case "act":
@@ -3041,6 +3052,7 @@ func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, e
 		}
 		_ = ensurePageNetworkEvents(session, page)
 		ensurePageDialogEvents(session, page)
+		ensurePageConsoleEvents(session, page)
 		return page, nil
 	}
 	session.mu.Unlock()
@@ -3060,6 +3072,7 @@ func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, e
 					session.mu.Unlock()
 					_ = ensurePageNetworkEvents(session, page)
 					ensurePageDialogEvents(session, page)
+					ensurePageConsoleEvents(session, page)
 					return page, nil
 				}
 			}
@@ -3080,6 +3093,7 @@ func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, e
 	session.mu.Unlock()
 	_ = ensurePageNetworkEvents(session, page)
 	ensurePageDialogEvents(session, page)
+	ensurePageConsoleEvents(session, page)
 	return page, nil
 }
 

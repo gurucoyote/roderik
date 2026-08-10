@@ -499,6 +499,43 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		return responseToGojaValue(vm, resp, "dialog-auto")
 	})
 
+	// console_enable(enabled?) → dispatch "console-set-logging"
+	vm.Set("console_enable", func(call goja.FunctionCall) goja.Value {
+		params := map[string]any{}
+		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			params["enabled"] = arg.ToBoolean()
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-console-set-logging", Action: "console-set-logging", Params: jsonParams}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "console-enable")
+	})
+
+	// console_list(opts?) → dispatch "console-list"
+	vm.Set("console_list", func(call goja.FunctionCall) goja.Value {
+		params := map[string]any{}
+		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			opts := arg.ToObject(vm)
+			if v := opts.Get("level"); !goja.IsUndefined(v) {
+				params["level"] = v.String()
+			}
+			if v := opts.Get("contains"); !goja.IsUndefined(v) {
+				params["contains"] = v.String()
+			}
+			if v := opts.Get("limit"); !goja.IsUndefined(v) {
+				params["limit"] = v.ToInteger()
+			}
+			if v := opts.Get("tail"); !goja.IsUndefined(v) {
+				tail := v.ToBoolean()
+				params["tail"] = &tail
+			}
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-console-list", Action: "console-list", Params: jsonParams}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "console-list")
+	})
+
 	// assert(condition, msg?) → throws if condition is falsy
 	vm.Set("assert", func(call goja.FunctionCall) goja.Value {
 		cond := call.Argument(0)
