@@ -297,6 +297,23 @@ func TestDialogAutoGlobalNoSession(t *testing.T) {
 	}
 }
 
+func TestDialogAutoGlobalWithTimeout(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	result, err := r.Run(`dialog_auto("block", {timeout: 60000})`)
+	if err != nil {
+		t.Fatalf("dialog_auto with timeout should not error: %v", err)
+	}
+	if result == nil || result["mode"] != "block" {
+		t.Errorf("expected mode=block, got %v", result)
+	}
+	if result["timeout_ms"] != int64(60000) {
+		t.Errorf("expected timeout_ms=60000, got %v (type %T)", result["timeout_ms"], result["timeout_ms"])
+	}
+}
+
 func TestConsoleEnableGlobalNoSession(t *testing.T) {
 	session := &daemon.Session{}
 	cfg := daemon.Config{}

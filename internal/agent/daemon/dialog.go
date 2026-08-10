@@ -184,8 +184,13 @@ func ensurePageDialogEvents(session *Session, page *rod.Page) {
 
 			log.Printf("[DIALOG] blocked %s: %s (id=%s)", e.Type, e.Message, entryID)
 
-			// Wait for response or timeout (5 minutes auto-dismiss)
+			// Wait for a response or the configured block timeout (default 5 min)
 			go func() {
+				timeout := time.Duration(dialogDefaultBlockTimeoutMs) * time.Millisecond
+				if session.DialogBlockTimeoutMs > 0 {
+					timeout = time.Duration(session.DialogBlockTimeoutMs) * time.Millisecond
+				}
+
 				var accept bool
 				var promptText string
 				var status string
@@ -195,7 +200,7 @@ func ensurePageDialogEvents(session *Session, page *rod.Page) {
 					accept = req.Accept
 					promptText = req.PromptText
 					status = "responded"
-				case <-time.After(5 * time.Minute):
+				case <-time.After(timeout):
 					accept = false
 					promptText = ""
 					status = "auto-dismissed"
@@ -273,9 +278,13 @@ func ensurePageDialogEvents(session *Session, page *rod.Page) {
 	})()
 }
 
+// dialogDefaultBlockTimeoutMs is the default auto-dismiss timeout for blocked dialogs.
+const dialogDefaultBlockTimeoutMs = 5 * 60 * 1000 // 5 minutes
+
 // dialogAutoParams holds the parameters for the dialog-auto action.
 type dialogAutoParams struct {
-	Mode string `json:"mode"`
+	Mode      string `json:"mode"`
+	TimeoutMs int    `json:"timeout_ms,omitempty"`
 }
 
 // handleDialogAuto sets the session-wide dialog auto-response policy.
@@ -290,7 +299,10 @@ func handleDialogAuto(req protocol.Request, session *Session, _ Config) protocol
 	if params.Mode != "" {
 		session.DialogPolicy = params.Mode
 	}
-	return successResponse(req.ID, json.RawMessage(fmt.Sprintf(`{"mode":%q}`, session.DialogPolicy)))
+	if params.TimeoutMs > 0 {
+		session.DialogBlockTimeoutMs = params.TimeoutMs
+	}
+	return successResponse(req.ID, json.RawMessage(fmt.Sprintf(`{"mode":%q,"timeout_ms":%d}`, session.DialogPolicy, session.DialogBlockTimeoutMs)))
 }
 
 // dialogListParams holds the parameters for the dialog-list action.

@@ -543,11 +543,17 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		panic(vm.NewGoError(fmt.Errorf("retry: all %d attempts failed: %w", attempts, lastErr)))
 	})
 
-	// dialog_auto(mode?) → dispatch "dialog-auto"
+	// dialog_auto(mode?, opts?) → dispatch "dialog-auto"
 	vm.Set("dialog_auto", func(call goja.FunctionCall) goja.Value {
 		params := map[string]any{}
 		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
 			params["mode"] = arg.String()
+		}
+		if arg := call.Argument(1); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			opts := arg.ToObject(vm)
+			if v := opts.Get("timeout"); !goja.IsUndefined(v) {
+				params["timeout_ms"] = v.ToInteger()
+			}
 		}
 		jsonParams, _ := json.Marshal(params)
 		req := protocol.Request{Version: 1, ID: "macro-dialog-auto", Action: "dialog-auto", Params: jsonParams}

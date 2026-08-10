@@ -102,6 +102,7 @@ type Session struct {
 	NetworkLog            *networkEventLog
 	NetworkLoggingEnabled bool
 	DialogPolicy          string // "accept", "reject", "block" — default "reject"
+	DialogBlockTimeoutMs  int    // block-mode auto-dismiss timeout in ms (0 = default 5 min)
 	dialogEventReady      bool
 	dialogEventID         pageIdentity
 	pageEventID           pageIdentity

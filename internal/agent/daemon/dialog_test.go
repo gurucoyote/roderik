@@ -1,8 +1,11 @@
 package daemon
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
+
+	"roderik/internal/agent/protocol"
 )
 
 func TestDialogEventLog_AppendSnapshot(t *testing.T) {
@@ -213,5 +216,75 @@ func TestDialogEventLog_UpdateStatus(t *testing.T) {
 	updated2 := log.updateStatus("dialog-999", false, "", "responded")
 	if updated2 {
 		t.Error("updateStatus should return false for non-existent ID")
+	}
+}
+
+func TestHandleDialogAuto_SetsBlockTimeout(t *testing.T) {
+	params, _ := json.Marshal(map[string]any{"mode": "block", "timeout_ms": 60000})
+	req := protocol.Request{Version: protocol.Version, ID: "r1", Action: "dialog-auto", Params: params}
+	session := &Session{}
+
+	resp := handleDialogAuto(req, session, Config{})
+
+	if session.DialogPolicy != "block" {
+		t.Errorf("expected DialogPolicy=block, got %q", session.DialogPolicy)
+	}
+	if session.DialogBlockTimeoutMs != 60000 {
+		t.Errorf("expected DialogBlockTimeoutMs=60000, got %d", session.DialogBlockTimeoutMs)
+	}
+
+	if resp.Success == nil || !*resp.Success {
+		t.Fatalf("expected success response, got success=%v error=%s", resp.Success, resp.Error)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(resp.Data, &body); err != nil {
+		t.Fatalf("invalid response data: %v", err)
+	}
+	if body["mode"] != "block" {
+		t.Errorf("expected response mode=block, got %v", body["mode"])
+	}
+	if body["timeout_ms"] != float64(60000) {
+		t.Errorf("expected response timeout_ms=60000, got %v", body["timeout_ms"])
+	}
+}
+
+func TestHandleDialogAuto_DefaultTimeout(t *testing.T) {
+	params, _ := json.Marshal(map[string]any{"mode": "block"})
+	req := protocol.Request{Version: protocol.Version, ID: "r1", Action: "dialog-auto", Params: params}
+	session := &Session{}
+
+	resp := handleDialogAuto(req, session, Config{})
+
+	if session.DialogPolicy != "block" {
+		t.Errorf("expected DialogPolicy=block, got %q", session.DialogPolicy)
+	}
+	if session.DialogBlockTimeoutMs != 0 {
+		t.Errorf("expected DialogBlockTimeoutMs=0 (unset), got %d", session.DialogBlockTimeoutMs)
+	}
+
+	if resp.Success == nil || !*resp.Success {
+		t.Fatalf("expected success response, got success=%v error=%s", resp.Success, resp.Error)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(resp.Data, &body); err != nil {
+		t.Fatalf("invalid response data: %v", err)
+	}
+	if body["mode"] != "block" {
+		t.Errorf("expected response mode=block, got %v", body["mode"])
+	}
+}
+
+func TestHandleDialogAuto_InvalidMode(t *testing.T) {
+	params, _ := json.Marshal(map[string]any{"mode": "bogus"})
+	req := protocol.Request{Version: protocol.Version, ID: "r1", Action: "dialog-auto", Params: params}
+	session := &Session{}
+
+	resp := handleDialogAuto(req, session, Config{})
+
+	if resp.Success == nil || *resp.Success {
+		t.Fatalf("expected failure response, got success=%v error=%s", resp.Success, resp.Error)
+	}
+	if resp.Error == "" {
+		t.Error("expected error message for invalid mode")
 	}
 }
