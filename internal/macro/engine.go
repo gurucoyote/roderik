@@ -496,6 +496,18 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		return responseToGojaValue(vm, resp, "network_idle")
 	})
 
+	// network_set_logging(enabled?) → dispatch "network-set-logging"
+	vm.Set("network_set_logging", func(call goja.FunctionCall) goja.Value {
+		params := map[string]any{}
+		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			params["enabled"] = arg.ToBoolean()
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-network-set-logging", Action: "network-set-logging", Params: jsonParams}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "network_set_logging")
+	})
+
 	// screenshot(selector?, fullPage?) → dispatch "capture-screenshot"
 	vm.Set("screenshot", func(call goja.FunctionCall) goja.Value {
 		params := map[string]any{"format": "png"}
