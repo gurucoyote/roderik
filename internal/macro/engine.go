@@ -247,6 +247,62 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		return responseToGojaValue(vm, resp, "press")
 	})
 
+	// pages() → dispatch "pages"
+	vm.Set("pages", func(call goja.FunctionCall) goja.Value {
+		params, _ := json.Marshal(map[string]any{})
+		req := protocol.Request{Version: 1, ID: "macro-pages", Action: "pages", Params: params}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "pages")
+	})
+
+	// use(indexOrTargetId) → dispatch "use"
+	vm.Set("use", func(call goja.FunctionCall) goja.Value {
+		arg0 := call.Argument(0)
+		params := map[string]any{}
+		if v := arg0.Export(); v != nil {
+			switch n := v.(type) {
+			case float64:
+				params["index"] = int(n)
+			case int64:
+				params["index"] = int(n)
+			default:
+				params["target_id"] = arg0.String()
+			}
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-use", Action: "use", Params: jsonParams}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "use")
+	})
+
+	// close_tab(indexOrTargetId) → dispatch "close-tab"
+	vm.Set("close_tab", func(call goja.FunctionCall) goja.Value {
+		arg0 := call.Argument(0)
+		params := map[string]any{}
+		if v := arg0.Export(); v != nil {
+			switch n := v.(type) {
+			case float64:
+				params["index"] = int(n)
+			case int64:
+				params["index"] = int(n)
+			default:
+				params["target_id"] = arg0.String()
+			}
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-close-tab", Action: "close-tab", Params: jsonParams}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "close-tab")
+	})
+
+	// bring_to_front() → dispatch "bring-to-front"
+	vm.Set("bring_to_front", func(call goja.FunctionCall) goja.Value {
+		params, _ := json.Marshal(map[string]any{})
+		req := protocol.Request{Version: 1, ID: "macro-bring-to-front", Action: "bring-to-front", Params: params}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "bring-to-front")
+	})
+
 	// type(target, text) → dispatch "type"
 	vm.Set("type", func(call goja.FunctionCall) goja.Value {
 		target := call.Argument(0).String()

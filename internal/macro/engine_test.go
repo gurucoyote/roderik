@@ -152,7 +152,7 @@ func TestRunGlobalsExist(t *testing.T) {
 	r := NewRunner(session, cfg)
 
 	// All globals must exist as functions
-	for _, name := range []string{"open", "settle", "fill_form_cdp", "evaluate", "snapshot", "wait", "sleep", "log", "macro", "load_template", "click", "press", "type", "fill", "mouse_click", "mouse_move", "scroll_into_view", "get", "analyze_form", "detect_changes", "find_best", "act", "content", "capture_markdown", "network_list", "network_save", "network_idle", "screenshot", "retry", "assert", "dialog_auto", "console_enable", "console_list", "now"} {
+	for _, name := range []string{"open", "settle", "fill_form_cdp", "evaluate", "snapshot", "wait", "sleep", "log", "macro", "load_template", "click", "press", "type", "fill", "mouse_click", "mouse_move", "scroll_into_view", "get", "analyze_form", "detect_changes", "find_best", "act", "content", "capture_markdown", "network_list", "network_save", "network_idle", "screenshot", "retry", "assert", "dialog_auto", "console_enable", "console_list", "now", "pages", "use", "close_tab", "bring_to_front"} {
 		v, err := r.vm.RunString("typeof " + name)
 		if err != nil {
 			t.Errorf("checking %s: %v", name, err)
@@ -353,5 +353,55 @@ func TestRunRetryGlobal(t *testing.T) {
 	`)
 	if err == nil {
 		t.Fatal("retry with always-failing function should error")
+	}
+}
+
+func TestPagesGlobalNoSession(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	_, err := r.Run(`pages()`)
+	// NOTE: pages() legitimately returns ok=true here, because ensureBrowser
+	// launches a browser on-demand even without an active session. So we assert
+	// only that it does NOT panic and yields no unexpected error.
+	if err != nil && !strings.Contains(err.Error(), "no active page") {
+		t.Fatalf("unexpected error for pages(): %v", err)
+	}
+}
+
+func TestUseGlobalNoSession(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	_, err := r.Run(`use(0)`)
+	// No tabs open and index 0 is out of range - must fail.
+	if err == nil || !strings.Contains(err.Error(), "out of range") {
+		t.Fatalf("use() without an active tab should fail with out of range, got: %v", err)
+	}
+}
+
+func TestCloseTabGlobalNoSession(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	_, err := r.Run(`close_tab(0)`)
+	// No tabs open and index 0 is out of range - must fail.
+	if err == nil || !strings.Contains(err.Error(), "out of range") {
+		t.Fatalf("close_tab() without an active tab should fail with out of range, got: %v", err)
+	}
+}
+
+func TestBringToFrontGlobalNoSession(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	_, err := r.Run(`bring_to_front()`)
+	// No active page - must fail.
+	if err == nil || !strings.Contains(err.Error(), "no active page") {
+		t.Fatalf("bring_to_front() with no active page should fail, got: %v", err)
 	}
 }
