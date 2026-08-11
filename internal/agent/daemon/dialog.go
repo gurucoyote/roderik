@@ -344,8 +344,7 @@ func handleDialogList(req protocol.Request, session *Session, _ Config) protocol
 			"has_more": false,
 			"entries":  []dialogEntry{},
 		}
-		data, _ := json.Marshal(result)
-		return successResponse(req.ID, data)
+		return successResponse(req.ID, result)
 	}
 
 	entries, total := log.filterEntries(params.Status, limit, tail, params.Offset)
@@ -369,8 +368,7 @@ func handleDialogList(req protocol.Request, session *Session, _ Config) protocol
 		"has_more": tail && len(entries) == limit && len(entries) < total,
 		"entries":  entries,
 	}
-	data, _ := json.Marshal(result)
-	return successResponse(req.ID, data)
+	return successResponse(req.ID, result)
 }
 
 // dialogRespondParams holds the parameters for the dialog-respond action.
@@ -409,5 +407,5 @@ func handleDialogRespond(req protocol.Request, session *Session, _ Config) proto
 		"responded": true,
 		"dialog_id": params.DialogID,
 	})
-	return successResponse(req.ID, data)
+	return successResponse(req.ID, json.RawMessage(data))
 }

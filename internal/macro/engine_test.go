@@ -492,3 +492,35 @@ func TestCleanupGlobalNoSession(t *testing.T) {
 		t.Errorf("expected verified=true, got verified=%v (ok=%v)", v, ok)
 	}
 }
+
+// Regression: opts.Get() on a missing field returns a nil goja.Value (isNull,
+// not isUndefined) in this goja version. Globals that only guard with
+// !goja.IsUndefined would panic on v.String()/v.ToInteger(). Verify the
+// options-object globals accept an object with absent keys without panicking.
+func TestOptsWithMissingFieldDoesNotPanic(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	for _, code := range []string{
+		`network_list({type:"Media"}); 1;`,
+		`dialog_list({status:"blocked"}); 1;`,
+		`console_list({level:"error"}); 1;`,
+		`find_best("generic", {scope:"body"}); 1;`,
+		`act("generic", {scope:"body"}); 1;`,
+		`dialog_auto("block", {timeout: 30000}); 1;`,
+		`capture_pdf({landscape:true}); 1;`,
+		`retry(function(){ return 1; }, {attempts:1, delay:1}); 1;`,
+	} {
+		// Recover protects a regression returning to a panic; the macro relies
+		// on responseToGojaValue/daemon errors being returned as Err, not panics.
+		func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					t.Errorf("macro %q panicked: %v", code, rec)
+				}
+			}()
+			_, _ = r.Run(code)
+		}()
+	}
+}

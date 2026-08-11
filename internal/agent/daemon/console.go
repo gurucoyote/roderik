@@ -234,8 +234,7 @@ func handleConsoleList(req protocol.Request, session *Session, _ Config) protoco
 			"has_more": false,
 			"entries":  []consoleEntry{},
 		}
-		data, _ := json.Marshal(result)
-		return successResponse(req.ID, data)
+		return successResponse(req.ID, result)
 	}
 	entries, total := log.filterEntries(params.Level, params.Contains, limit, tail, params.Offset)
 
@@ -248,6 +247,5 @@ func handleConsoleList(req protocol.Request, session *Session, _ Config) protoco
 		"has_more": tail && len(entries) == limit && len(entries) < total,
 		"entries":  entries,
 	}
-	data, _ := json.Marshal(result)
-	return successResponse(req.ID, data)
+	return successResponse(req.ID, result)
 }

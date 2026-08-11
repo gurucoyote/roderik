@@ -397,7 +397,7 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		params := map[string]any{"intent": intent}
 		if arg := call.Argument(1); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
 			opts := arg.ToObject(vm)
-			if s := opts.Get("scope"); !goja.IsUndefined(s) {
+			if s := opts.Get("scope"); s != nil && !goja.IsUndefined(s) {
 				params["scope"] = s.String()
 			}
 		}
@@ -413,7 +413,7 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		params := map[string]any{"intent": intent}
 		if arg := call.Argument(1); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
 			opts := arg.ToObject(vm)
-			if s := opts.Get("scope"); !goja.IsUndefined(s) {
+			if s := opts.Get("scope"); s != nil && !goja.IsUndefined(s) {
 				params["scope"] = s.String()
 			}
 		}
@@ -452,16 +452,16 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		params := map[string]any{}
 		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
 			opts := arg.ToObject(vm)
-			if v := opts.Get("type"); !goja.IsUndefined(v) {
+			if v := opts.Get("type"); v != nil && !goja.IsUndefined(v) {
 				params["type"] = v.String()
 			}
-			if v := opts.Get("mime"); !goja.IsUndefined(v) {
+			if v := opts.Get("mime"); v != nil && !goja.IsUndefined(v) {
 				params["mime"] = v.String()
 			}
-			if v := opts.Get("limit"); !goja.IsUndefined(v) {
+			if v := opts.Get("limit"); v != nil && !goja.IsUndefined(v) {
 				params["limit"] = v.ToInteger()
 			}
-			if v := opts.Get("tail"); !goja.IsUndefined(v) {
+			if v := opts.Get("tail"); v != nil && !goja.IsUndefined(v) {
 				params["tail"] = v.ToBoolean()
 			}
 		}
@@ -521,58 +521,58 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		params := map[string]any{}
 		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
 			opts := arg.ToObject(vm)
-			if v := opts.Get("landscape"); !goja.IsUndefined(v) {
+			if v := opts.Get("landscape"); v != nil && !goja.IsUndefined(v) {
 				params["landscape"] = v.ToBoolean()
 			}
-			if v := opts.Get("background"); !goja.IsUndefined(v) {
+			if v := opts.Get("background"); v != nil && !goja.IsUndefined(v) {
 				params["background"] = v.ToBoolean()
 			}
-			if v := opts.Get("header_footer"); !goja.IsUndefined(v) {
+			if v := opts.Get("header_footer"); v != nil && !goja.IsUndefined(v) {
 				params["header_footer"] = v.ToBoolean()
 			}
-			if v := opts.Get("prefer_css_page_size"); !goja.IsUndefined(v) {
+			if v := opts.Get("prefer_css_page_size"); v != nil && !goja.IsUndefined(v) {
 				params["prefer_css_page_size"] = v.ToBoolean()
 			}
-			if v := opts.Get("tagged"); !goja.IsUndefined(v) {
+			if v := opts.Get("tagged"); v != nil && !goja.IsUndefined(v) {
 				params["tagged"] = v.ToBoolean()
 			}
-			if v := opts.Get("outline"); !goja.IsUndefined(v) {
+			if v := opts.Get("outline"); v != nil && !goja.IsUndefined(v) {
 				params["outline"] = v.ToBoolean()
 			}
-			if v := opts.Get("page_ranges"); !goja.IsUndefined(v) {
+			if v := opts.Get("page_ranges"); v != nil && !goja.IsUndefined(v) {
 				params["page_ranges"] = v.String()
 			}
-			if v := opts.Get("header_template"); !goja.IsUndefined(v) {
+			if v := opts.Get("header_template"); v != nil && !goja.IsUndefined(v) {
 				params["header_template"] = v.String()
 			}
-			if v := opts.Get("footer_template"); !goja.IsUndefined(v) {
+			if v := opts.Get("footer_template"); v != nil && !goja.IsUndefined(v) {
 				params["footer_template"] = v.String()
 			}
-			if v := opts.Get("scale"); !goja.IsUndefined(v) {
+			if v := opts.Get("scale"); v != nil && !goja.IsUndefined(v) {
 				params["scale"] = v.ToFloat()
 			}
-			if v := opts.Get("paper_width"); !goja.IsUndefined(v) {
+			if v := opts.Get("paper_width"); v != nil && !goja.IsUndefined(v) {
 				params["paper_width"] = v.ToFloat()
 			}
-			if v := opts.Get("paper_height"); !goja.IsUndefined(v) {
+			if v := opts.Get("paper_height"); v != nil && !goja.IsUndefined(v) {
 				params["paper_height"] = v.ToFloat()
 			}
-			if v := opts.Get("margin_top"); !goja.IsUndefined(v) {
+			if v := opts.Get("margin_top"); v != nil && !goja.IsUndefined(v) {
 				params["margin_top"] = v.ToFloat()
 			}
-			if v := opts.Get("margin_bottom"); !goja.IsUndefined(v) {
+			if v := opts.Get("margin_bottom"); v != nil && !goja.IsUndefined(v) {
 				params["margin_bottom"] = v.ToFloat()
 			}
-			if v := opts.Get("margin_left"); !goja.IsUndefined(v) {
+			if v := opts.Get("margin_left"); v != nil && !goja.IsUndefined(v) {
 				params["margin_left"] = v.ToFloat()
 			}
-			if v := opts.Get("margin_right"); !goja.IsUndefined(v) {
+			if v := opts.Get("margin_right"); v != nil && !goja.IsUndefined(v) {
 				params["margin_right"] = v.ToFloat()
 			}
-			if v := opts.Get("return"); !goja.IsUndefined(v) {
+			if v := opts.Get("return"); v != nil && !goja.IsUndefined(v) {
 				params["return"] = v.String()
 			}
-			if v := opts.Get("output"); !goja.IsUndefined(v) {
+			if v := opts.Get("output"); v != nil && !goja.IsUndefined(v) {
 				params["output"] = v.String()
 			}
 		}
@@ -607,10 +607,10 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		delay := int64(1000)
 		if arg := call.Argument(1); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
 			opts := arg.ToObject(vm)
-			if a := opts.Get("attempts"); !goja.IsUndefined(a) {
+			if a := opts.Get("attempts"); a != nil && !goja.IsUndefined(a) {
 				attempts = a.ToInteger()
 			}
-			if d := opts.Get("delay"); !goja.IsUndefined(d) {
+			if d := opts.Get("delay"); d != nil && !goja.IsUndefined(d) {
 				delay = d.ToInteger()
 			}
 		}
@@ -637,7 +637,7 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		}
 		if arg := call.Argument(1); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
 			opts := arg.ToObject(vm)
-			if v := opts.Get("timeout"); !goja.IsUndefined(v) {
+			if v := opts.Get("timeout"); v != nil && !goja.IsUndefined(v) {
 				params["timeout_ms"] = v.ToInteger()
 			}
 		}
@@ -664,16 +664,16 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		params := map[string]any{}
 		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
 			opts := arg.ToObject(vm)
-			if v := opts.Get("level"); !goja.IsUndefined(v) {
+			if v := opts.Get("level"); v != nil && !goja.IsUndefined(v) {
 				params["level"] = v.String()
 			}
-			if v := opts.Get("contains"); !goja.IsUndefined(v) {
+			if v := opts.Get("contains"); v != nil && !goja.IsUndefined(v) {
 				params["contains"] = v.String()
 			}
-			if v := opts.Get("limit"); !goja.IsUndefined(v) {
+			if v := opts.Get("limit"); v != nil && !goja.IsUndefined(v) {
 				params["limit"] = v.ToInteger()
 			}
-			if v := opts.Get("tail"); !goja.IsUndefined(v) {
+			if v := opts.Get("tail"); v != nil && !goja.IsUndefined(v) {
 				tail := v.ToBoolean()
 				params["tail"] = &tail
 			}
@@ -689,13 +689,13 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		params := map[string]any{}
 		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
 			opts := arg.ToObject(vm)
-			if v := opts.Get("status"); !goja.IsUndefined(v) {
+			if v := opts.Get("status"); v != nil && !goja.IsUndefined(v) {
 				params["status"] = v.String()
 			}
-			if v := opts.Get("limit"); !goja.IsUndefined(v) {
+			if v := opts.Get("limit"); v != nil && !goja.IsUndefined(v) {
 				params["limit"] = v.ToInteger()
 			}
-			if v := opts.Get("tail"); !goja.IsUndefined(v) {
+			if v := opts.Get("tail"); v != nil && !goja.IsUndefined(v) {
 				tail := v.ToBoolean()
 				params["tail"] = &tail
 			}
