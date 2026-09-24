@@ -62,3 +62,15 @@ The compatibility `roderik mcp` command starts the headless server. In productio
 - **Fix:**
   - Start the correct dedicated server for the work you want to do.
   - Remove routing overrides from the request payload.
+
+## Chromium Won't Start: ffmpeg Library Mismatch (Alpine/WSL2)
+
+- **Observed:** September 24, 2026
+- **Symptom:** Every test or action that launches the local Chromium fails with `Error relocating /usr/lib/libavcodec.so.62: av_csp_approximate_eotf_gamma: symbol not found` (plus `av_alpha_mode_name`). The four Chromium-launching macro tests (`TestPagesGlobalNoSession`, `TestUseGlobalNoSession`, `TestCloseTabGlobalNoSession`, `TestMouseMoveGlobalNoSession`) and the capture-pdf tests fail, and `chromium --version` fails the same way. Desktop sessions attached to Windows Chrome are unaffected, so live work keeps running while this is broken.
+- **Why it happens:** Alpine builds Chromium against the system ffmpeg libraries, and a partially applied upgrade left the ffmpeg-8 subpackages on different versions: `ffmpeg-libavcodec` at 8.1.2-r1 against `ffmpeg-libavutil` / `ffmpeg-libswresample` at 8.0-r4. `libavcodec.so.62.28.102` needs symbols that the installed `libavutil.so.60.8.100` does not export, so musl's loader aborts before Chromium starts. The sonames match, so this is not the loader picking a wrong library - the correct library is too old. The coexisting ffmpeg6 generation (`libavcodec.so.60`) is normal and not the cause.
+- **Diagnose:**
+  - `apk list -I 'ffmpeg*' | sort` - look for mixed versions across the ffmpeg-8 subpackages.
+  - `nm -D /usr/lib/libavutil.so.60 | grep <missing symbol>` - proves the symbol is absent.
+  - `readelf -d /usr/lib/libavcodec.so.62.* | grep NEEDED` - shows which libavutil generation the codec wants.
+- **Fix:** `apk upgrade ffmpeg-libavutil ffmpeg-libswresample` (8.0-r4 -> 8.1.2-r1, `libavutil.so.60.26.102`). `chromium --version` answers again and the tests pass. `/usr/bin/ffmpeg` and `ffprobe` come from the ffmpeg6 packages and keep working throughout, so clip verification and transcription are never affected.
+- **Takeaway:** When several unrelated Chromium-launching tests fail at once with a relocation error, check the ffmpeg subpackage versions before suspecting a code regression - it looks like a regression but is environmental. Re-run the three diagnose commands after any partial upgrade.
