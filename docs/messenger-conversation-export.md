@@ -126,6 +126,11 @@ python3 ~/.hermes/skills/devops/messenger-chat-export/scripts/update_export.py \
   Aufrufen ist harmlos.
 - Neue Transkripte laufen im Hintergrund, das Dokument waechst mit. Ein zweiter Aufruf
   baut danach den Endstand.
+- Der Windows-Download-Ordner ist nur Transportweg: am Ende jedes Laufs werden dort alle
+  Clip-Dateien geloescht, deren Message-ID schon im Audio-Ordner liegt. Fremde Dateien
+  und die Dokument-Kopie bleiben liegen. Abschalten mit `--no-cleanup`.
+- Stand 24.09.2026: 26 Clips geholt und geprueft, 26 Transkripte, Dokument 21952 Bytes
+  (70 Nachrichten), Windows-Downloads danach ohne Clip-Reste.
 
 Belege vom ersten Einsatz (24.09.2026): Lauf 1 holte die Nachrichten bis 08:01 Uhr
 (70 Nachrichten statt 65) und den neuen Clip 07:56 (1:14, Pruefung 73,8 s), Lauf 2 fand
