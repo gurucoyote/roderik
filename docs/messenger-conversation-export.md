@@ -136,6 +136,23 @@ Belege vom ersten Einsatz (24.09.2026): Lauf 1 holte die Nachrichten bis 08:01 U
 (70 Nachrichten statt 65) und den neuen Clip 07:56 (1:14, Pruefung 73,8 s), Lauf 2 fand
 nichts mehr zu holen (offen: 0) - Idempotenz nachgewiesen.
 
+## Anrufe und Emoji (Nachtrag 24.09.)
+
+Zeilen "ohne Text" sind keine Anrufe, sondern meist grosse Emoji (im DOM ein Bild mit dem
+Emoji als Alternativtext). Die Ernte liest diesen Alternativtext aus, das Dokument zeigt
+"Emoji: <Zeichen>".
+
+Anrufe erscheinen als Nachrichtenzeile ohne Textinhalt im Text-Element; der sichtbare
+Wortlaut steht im Zeilentext. Die Ernte prueft Text und aria-label auf
+anruf|call|verpasst|missed und uebernimmt die Dauer, wenn der Client sie nennt. Ergebnis
+im Dokument: eine Zeile je Anruf plus Kopfzeile "Anrufe: N" mit Datum, Uhrzeit, Dauer und
+Wortlaut. Beleg am 23.09.: 21:46 Pe "Audio call 39 secs" (39 Sekunden), 21:47 und 21:50
+verpasste Anrufe. Vorher waren diese drei unter "ohne Text" verborgen.
+
+Strukturhinweis: Nachrichten sind im DOM `[data-message-id]` mit
+`aria-roledescription="message"`, nicht `role="row"` - die role=row-Treffer gehoeren zur
+Chat-Liste links.
+
 ## Einzelnen Tag in der Vergangenheit exportieren
 
 ```bash
