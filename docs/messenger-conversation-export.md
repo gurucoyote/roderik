@@ -136,6 +136,28 @@ Belege vom ersten Einsatz (24.09.2026): Lauf 1 holte die Nachrichten bis 08:01 U
 (70 Nachrichten statt 65) und den neuen Clip 07:56 (1:14, Pruefung 73,8 s), Lauf 2 fand
 nichts mehr zu holen (offen: 0) - Idempotenz nachgewiesen.
 
+## Einzelnen Tag in der Vergangenheit exportieren
+
+```bash
+python3 ~/.hermes/skills/devops/messenger-chat-export/scripts/export_day.py \
+  --date 2026-09-22 --chat-label "Chat Pe" --session mcp-desktop
+```
+
+- Eigener Ordner `/root/audio/<prefix>_<datum>/` mit eigenen Clips, Transkripten,
+  `state.json` und Dokument `<prefix>_<datum>_unterhaltung.txt`.
+- Vollstaendigkeitspruefung: der Suchindex kennt jede Textnachricht des Tages, der Lauf
+  stoppt erst, wenn alle geerntet sind ("Textabdeckung laut Suchindex: X von X"). Fuer die
+  Audio-Seite gibt es keine unabhaengige Quelle - das ist die Grenze der Methode.
+- Transkription laeuft sequenziell (ein Aufruf fuer alle Clips). Nie einen Prozess pro
+  Clip starten: 10 parallele whisper-medium-Modelle legen den Rechner lahm.
+- `--max-steps` (Standard 60) begrenzt das Zurueckblaettern; bleibt die Abdeckung unter
+  100 Prozent, hochsetzen.
+- Idempotent: erneuter Lauf holt nur Fehlendes.
+
+Ergebnis 22.09.2026: 17 Nachrichten, 9 Audio, 7 Text, 1 ohne Text; alle 9 Clips geprueft
+(Dauer gegen die Blase, keine Abweichung), 9 Transkripte, keine Luecke. Dokument:
+`/root/audio/pe_2026-09-22/pe_2026-09-22_unterhaltung.txt` (40 Zeilen, 5002 Bytes).
+
 ## Dateien und Pfade des Laufs
 
 - Clips + Transkripte + Ergebnis: `/root/audio/messenger_pe_2026-09-23/`
