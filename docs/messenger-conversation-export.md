@@ -103,9 +103,41 @@ scheiterte").
    ausdruecklich markieren. Enddatei zusaetzlich nach
    `C:\Users\Spernau\Downloads\` kopieren.
 
+## Auf Anruf aktualisieren (der Ein-Befehl-Weg)
+
+Fuer "hol den neuesten Verlauf" nur diesen Aufruf fahren. Er macht in einem Zug:
+Downloads erlauben, Seite neu laden, neuestes Fenster ernten, feldweise in den Zustand
+mischen, fehlende Sprachnachrichten per vertrauenswuerdigem Klick holen und pruefen,
+neue Clips im Hintergrund transkribieren, Dokument bauen und den Stand ausgeben.
+
+```bash
+python3 ~/.hermes/skills/devops/messenger-chat-export/scripts/update_export.py \
+  --tag pe_2026-09-23 --start 2026-09-23 \
+  --title "Unterhaltung Messenger, Chat Pe" \
+  --audio-dir /root/audio/messenger_pe_2026-09-23 --session mcp-desktop
+```
+
+- `--start` ist der lokale Tag, ab dem das Dokument gilt (00:00); alles bis jetzt kommt
+  dazu, auch die Nacht danach und der naechste Morgen.
+- Der Zustand liegt in `<audio-dir>/state.json` (Gedaechtnis des Laufs: geerntete
+  Nachrichten + Liste). Diese Datei nicht loeschen, sonst muessen alle Clips neu geholt
+  werden.
+- Der Lauf ist idempotent: Vorhandenes bleibt, nur Fehlendes wird geholt; mehrfaches
+  Aufrufen ist harmlos.
+- Neue Transkripte laufen im Hintergrund, das Dokument waechst mit. Ein zweiter Aufruf
+  baut danach den Endstand.
+
+Belege vom ersten Einsatz (24.09.2026): Lauf 1 holte die Nachrichten bis 08:01 Uhr
+(70 Nachrichten statt 65) und den neuen Clip 07:56 (1:14, Pruefung 73,8 s), Lauf 2 fand
+nichts mehr zu holen (offen: 0) - Idempotenz nachgewiesen.
+
 ## Dateien und Pfade des Laufs
 
 - Clips + Transkripte + Ergebnis: `/root/audio/messenger_pe_2026-09-23/`
+- Zustand des Laufs (Gedaechtnis, nicht loeschen): `/root/audio/messenger_pe_2026-09-23/state.json`
+- Ein-Befehl-Update + Bausteine: `~/.hermes/skills/devops/messenger-chat-export/scripts/`
+  (`update_export.py`, `macros/harvest.js`, `macros/fetch_clip.js`, `assemble.py`,
+  `watch_assemble.sh`, `export_keep.py`, `runmacro.sh`, `macroout.py`)
 - Geerntete Nachrichtenliste: `/tmp/pe_keep.json`
 - Bau-Skript: das Skill-Skript `messenger-chat-export/scripts/assemble.py`
   (in diesem Lauf `/tmp/assemble.py`), Watcher: `scripts/watch_assemble.sh`
