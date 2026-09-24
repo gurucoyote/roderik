@@ -196,6 +196,7 @@ func agentClientActionHelpRegistry() []agentClientActionHelp {
 		{Action: "network-list", Summary: "List captured network entries", Examples: []string{"roderik agent-client network-list --type Media --mime audio"}},
 		{Action: "network-save", Summary: "Save captured network response by request ID", Examples: []string{"roderik agent-client network-save --request-id req-123"}},
 		{Action: "network-set-logging", Summary: "Enable/disable/query network logging", Examples: []string{"roderik agent-client network-set-logging --enabled true"}},
+		{Action: "allow-downloads", Summary: "Allow Chrome downloads from the page to a directory (Browser.setDownloadBehavior)", Examples: []string{`roderik agent-client allow-downloads "C:	emp\dl"`}},
 		{Action: "duck", Summary: "DuckDuckGo search (client-only)", Examples: []string{"roderik agent-client duck \"golang mcp\""}},
 		{Action: "yttrans", Summary: "YouTube transcript download (client-only)", Examples: []string{"roderik agent-client yttrans https://youtu.be/abcdefghijk"}},
 		{Action: "ping", Summary: "Check daemon/session health", Examples: []string{"roderik agent-client ping"}},

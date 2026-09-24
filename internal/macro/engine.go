@@ -516,6 +516,21 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		return responseToGojaValue(vm, resp, "cleanup")
 	})
 
+	// allow_downloads(path?, behavior?) → dispatch "allow-downloads"
+	vm.Set("allow_downloads", func(call goja.FunctionCall) goja.Value {
+		params := map[string]any{}
+		if arg := call.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			params["path"] = arg.String()
+		}
+		if arg := call.Argument(1); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			params["behavior"] = arg.String()
+		}
+		jsonParams, _ := json.Marshal(params)
+		req := protocol.Request{Version: 1, ID: "macro-allow-downloads", Action: "allow-downloads", Params: jsonParams}
+		resp := daemon.DispatchRequestUnlocked(ctx, r.session, r.cfg, req)
+		return responseToGojaValue(vm, resp, "allow_downloads")
+	})
+
 	// capture_pdf(opts?) → dispatch "capture-pdf"
 	vm.Set("capture_pdf", func(call goja.FunctionCall) goja.Value {
 		params := map[string]any{}

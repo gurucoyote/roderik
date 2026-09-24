@@ -70,6 +70,8 @@ func ParseCommand(args []string) (ParsedCommand, error) {
 		return parseNetworkSave(args[1:])
 	case "network-set-logging":
 		return parseNetworkSetLogging(args[1:])
+	case "allow-downloads":
+		return parseAllowDownloads(args[1:])
 	case "close":
 		return ParsedCommand{Action: "close"}, nil
 	case "find-best":
@@ -463,6 +465,21 @@ func parseNetworkList(args []string) (ParsedCommand, error) {
 		params["type"] = values
 	}
 	return ParsedCommand{Action: "network-list", Params: params}, nil
+}
+
+func parseAllowDownloads(args []string) (ParsedCommand, error) {
+	params := map[string]any{}
+	if len(args) > 0 {
+		if value := strings.TrimSpace(args[0]); value != "" {
+			params["path"] = value
+		}
+	}
+	if len(args) > 1 {
+		if value := strings.TrimSpace(args[1]); value != "" {
+			params["behavior"] = value
+		}
+	}
+	return ParsedCommand{Action: "allow-downloads", Params: params}, nil
 }
 
 func parseNetworkSave(args []string) (ParsedCommand, error) {

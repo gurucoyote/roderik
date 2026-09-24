@@ -552,6 +552,8 @@ func dispatchRequest(ctx context.Context, req protocol.Request, session *Session
 		return handleFillForm(ctx, req, session, cfg)
 	case "network-idle":
 		return handleNetworkIdle(ctx, req, session, cfg)
+	case "allow-downloads":
+		return handleAllowDownloads(ctx, req, session, cfg)
 	case "macro":
 		if macroHandler != nil {
 			return macroHandler(ctx, req, session, cfg)
@@ -1204,6 +1206,11 @@ type captureMarkdownParams struct {
 	Selector string `json:"selector"`
 }
 
+type allowDownloadsParams struct {
+	Path     string `json:"path"`
+	Behavior string `json:"behavior"`
+}
+
 type captureScreenshotParams struct {
 	Selector string `json:"selector"`
 	FullPage bool   `json:"full_page"`
@@ -1737,6 +1744,69 @@ func handleCaptureMarkdown(ctx context.Context, req protocol.Request, session *S
 
 	return successResponseWithRefs(req.ID, session, map[string]any{
 		"markdown": markdown.ConvertAXTree(tree, page),
+	})
+}
+
+// handleAllowDownloads switches Chrome's download behavior for the attached
+// browser. Needed by agent workflows that must save several files from the page
+// (e.g. Messenger voice clips): with the default Chrome behavior only the first
+// automatic download per site goes through, everything after that is blocked
+// without a visible prompt.
+func handleAllowDownloads(ctx context.Context, req protocol.Request, session *Session, cfg Config) protocol.Response {
+	var params allowDownloadsParams
+	if len(req.Params) > 0 {
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return errorResponse(req.ID, fmt.Errorf("allow-downloads params: %w", err))
+		}
+	}
+	behavior := strings.ToLower(strings.TrimSpace(params.Behavior))
+	if behavior == "" {
+		behavior = "allow"
+	}
+	var protoBehavior proto.BrowserSetDownloadBehaviorBehavior
+	switch behavior {
+	case "allow":
+		protoBehavior = proto.BrowserSetDownloadBehaviorBehaviorAllow
+	case "allowandname", "allow_and_name":
+		protoBehavior = proto.BrowserSetDownloadBehaviorBehaviorAllowAndName
+	case "deny":
+		protoBehavior = proto.BrowserSetDownloadBehaviorBehaviorDeny
+	case "default":
+		protoBehavior = proto.BrowserSetDownloadBehaviorBehaviorDefault
+	default:
+		return errorResponse(req.ID, fmt.Errorf("allow-downloads: unknown behavior %q", behavior))
+	}
+	path := strings.TrimSpace(params.Path)
+	if path == "" {
+		if dir, err := appdirs.DownloadsDir(); err == nil {
+			path = dir
+		}
+	}
+	if path == "" {
+		return errorResponse(req.ID, errors.New("allow-downloads: no download path available; pass \"path\""))
+	}
+	page, err := daemonEnsurePage(ctx, session, cfg)
+	if err != nil {
+		return errorResponse(req.ID, err)
+	}
+	// Browser.setDownloadBehavior is a browser-domain command; sending it through
+	// the page session times out. Use the browser connection (same as rod's own
+	// WaitDownload helper).
+	br := page.Browser()
+	if br == nil {
+		return errorResponse(req.ID, errors.New("allow-downloads: no browser handle for the current page"))
+	}
+	if err := (proto.BrowserSetDownloadBehavior{
+		Behavior:      protoBehavior,
+		DownloadPath:  path,
+		EventsEnabled: true,
+	}).Call(br); err != nil {
+		return errorResponse(req.ID, fmt.Errorf("allow-downloads: Browser.setDownloadBehavior: %w", err))
+	}
+	return successResponseWithRefs(req.ID, session, map[string]any{
+		"behavior": behavior,
+		"path":     path,
+		"text":     fmt.Sprintf("download behavior set to %s (path %s)", behavior, path),
 	})
 }
 
