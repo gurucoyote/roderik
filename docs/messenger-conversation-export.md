@@ -1,0 +1,144 @@
+# Messenger-Unterhaltung komplett exportieren (Text + Audio)
+
+Datum: 2026-09-24
+Status: Verfahren erprobt - erster vollstaendiger Lauf fuer Chat "Pe", Tag 23.09.2026
+Skill: `messenger-chat-export` (Hermes) - enthaelt dieselbe Prozedur plus fertige
+Hilfsskripte.
+
+Diese Datei ersetzt die alten Anleitungen in `docs/mcp-playbooks.md` (Abschnitte
+"Messenger DOM Walk", "Messenger Voice Message Capture", "Bulk Download"). Die alten
+Abschnitte beschreiben Wege, die nachweislich nicht funktionieren (siehe "Was frueher
+scheiterte").
+
+## Ergebnis (Stand 24.09.2026, 01:45)
+
+- Zeitfenster: Mittwoch 23.09.2026 09:12 bis Donnerstag 24.09.2026 01:32 (Nacht
+  eingeschlossen). Kurz nach Mitternacht war "heute" = 24.09. noch leer; der gemeinte
+  Tag war der 23.09.
+- 65 Nachrichten im Fenster: 25 Sprachnachrichten, 33 Textnachrichten,
+  7 Nachrichten ohne Text (Emoji/Anhang).
+- 25 von 25 Sprachnachrichten als Datei geholt.
+- Pruefung jeder Datei: `OggS`-Kopf vorhanden, `ffprobe`-Dauer innerhalb 2 s der Dauer
+  aus der Chatblase. Null Auffaelligkeiten.
+- Zeitstempel aus den lokalen Registern (Millisekunden), nicht aus den relativen
+  DOM-Labels.
+- Gegenprobe Textbestand gegen den Suchindex (`ftsIndexV3`): jede dort gefuehrte
+  Nachricht ist in der Liste; Emoji-Nachrichten stehen dort ohne Textknoten im DOM und
+  sind als "kein Text erfasst" markiert.
+- Enddokument: `pe_2026-09-23_unterhaltung.txt` (chronologisch, Absender, Zeit,
+  Text bzw. Audio-Dauer + Transkript).
+
+## Nachtrag 24.09.: die Nachrichten der Nacht
+
+- Der Client synchronisiert nicht dauerhaft live. Nach ~1,5 h Leerlauf zeigte das
+  lokale Register als neuesten Eintrag 23:18:58, obwohl inzwischen weiter geschrieben
+  worden war. Ein `location.reload()` brachte den Rest (Register 371 -> 538 Eintraege)
+  und damit die Nacht-Nachrichten 01:26 (Audio, Pe, 1:22) und 01:32 (Text, You).
+- Die virtualisierte Liste wirft den NEUESTEN Bereich weg, wenn man weit nach oben
+  blaettert; der Container-Boden ist dann nicht das Gespraechsende. Richtig ist: Seite
+  neu laden, sofort ernten, nur wenige Schritte nach oben.
+- Zwei Erntelaeufe duerfen NICHT per Ueberschreiben zusammengefuehrt werden: dieselbe
+  Nachricht wird mal mit und mal ohne Play-Knopf gerendert. Im Lauf schrumpfte die
+  Audio-Zahl von 25 auf 9, bis feldweise gemergt wurde (audio = ODER, Dauer/Text =
+  nicht leerer Wert).
+
+## Was frueher scheiterte und warum
+
+1. **Scrollen in die Vergangenheit.** Falsches Element und keine Wartezeit. Mausrad und
+   kleines `scrollBy` auf dem Fenster bewegen den Chat nicht. Richtig ist der
+   Scroll-Container in `[role="main"]` (ComputedStyle `overflow-y auto|scroll`,
+   `scrollHeight > clientHeight`), den man taggt und dann in Schritten
+   `scrollTop -= 700..900` mit ~1,3 s Pause nachlaedt. Wachsender `scrollHeight`
+   beweist das Nachladen (im Lauf: 8750 -> 15542 -> 41556).
+2. **Zuordnung Audio zu Chatblase.** Drei Fehlannahmen: (a) ein Play-Klick per
+   JavaScript startet die Wiedergabe nicht, (b) die Audiodaten liegen nicht im
+   Netzwerkverkehr, (c) "der neueste Media-Eintrag" ist nicht "der zuletzt gespielte
+   Clip". Ergebnis damals: 12-mal dieselbe 22-KB-Datei. Richtig ist der vertrauenswuerdige
+   Maus-Klick plus Mitschnitt der `blob:`-URL aus dem Play-Hook des losgeloesten
+   audio-Elements; die Bytes kommen per `fetch()` aus der Blob-URL.
+   `network_save` scheitert bei `blob:` ("No resource with identifier found").
+3. **Zeitstempel.** Das DOM liefert nur "Wednesday 2:25pm" - innerhalb einer Woche
+   mehrdeutig, und Sprachnachrichten haben gar keinen Text, tauchen also im
+   Textsuchindex nicht auf. Richtig ist der Join ueber die Message-ID gegen die lokalen
+   Register (`messenger_web_fts_v1_*` / `ftsIndexV3` und `reverb_v1_*` / `message`).
+4. **E2EE.** Thread-URLs der Form `/messages/e2ee/t/<id>/` sind Ende-zu-Ende
+   verschluesselt: im Netzwerkverkehr gibt es keinen Klartext. Text kommt aus dem DOM,
+   Audio aus der Blob-URL des Players. GraphQL als Textquelle ist damit erledigt
+   (siehe `docs/messenger-graphql-rnd.md`, Abschnitt bleibt historisch).
+5. **Chrome-Downloadsperre.** Chrome laesst pro Website genau EINEN automatischen
+   Download durch, danach wird jeder weitere wortlos verworfen. Dafuer gibt es jetzt die
+   Daemon-Aktion `allow-downloads` (siehe unten).
+
+## Ablauf (so gelaufen, in dieser Reihenfolge)
+
+1. Desktop-Daemon auf das Windows-Chrome:
+   ```bash
+   RODERIK_DESKTOP_NO_WINDOWS_DELEGATE=1 ./roderik_linux agent-daemon \
+     --session mcp-desktop --desktop --profile "C:\temp\chrome-debug-profile"
+   ```
+   Chat-Thread im Fenster oeffnen; Login macht der Nutzer selbst.
+2. Download-Erlaubnis (einmal pro Browser-Sitzung, nicht pro Download):
+   ```bash
+   ./roderik_linux agent-client --session mcp-desktop --json \
+     allow-downloads "C:\Users\Spernau\Downloads"
+   ```
+3. Historie laden: Scroll-Container finden und taggen (`__msgscroll`), dann in Schritten
+   nach oben, jeweils ernten. Die Liste ist virtualisiert - nur was im DOM ist, ist
+   erntbar.
+4. Ernten: pro `[data-message-id]` Absender/Dauer aus `aria-label` +
+   `innerText`, Text aus `div[dir="auto"]` ohne `aria-hidden`-Vorfahren
+   (Live-Region-Texte "Enter, Message sent" / "Seen by" wegfiltern). Kumulieren in der
+   Seite, Schluessel = Message-ID.
+5. Zeitstempel zuordnen: Message-ID gegen die lokalen Register (IndexedDB) joinen.
+6. Audio pro Clip: Play-Hook installieren (mitschneiden + stummschalten),
+   `scrollIntoView({block:'center'})`, Koordinaten des Play-Knopfes lesen,
+   `mouse_click(x, y)`, neue `blob:`-URL aus dem Play-Log nehmen, per `fetch()` holen und
+   als `<tag>_<hhmm>_<sender>_<dauer>_<messageId>.ogg` ablegen. Pro Makro-Aufruf etwa
+   12 Clips (Makro-Timeout 240 s), Fortschritt in der Seite halten.
+7. Verifikation: OggS + ffprobe-Dauer gegen die Dauer aus der Blase.
+8. Transkription: `bash /root/audio/transcribe.sh /root/audio/<ordner>/*.ogg`
+   (whisper medium).
+9. Dokument inkrementell bauen: waehrend Schritt 8 alle 30 s neu bauen, atomar
+   schreiben (tmp + `os.replace`), fehlende Transkripte und textlose Nachrichten
+   ausdruecklich markieren. Enddatei zusaetzlich nach
+   `C:\Users\Spernau\Downloads\` kopieren.
+
+## Dateien und Pfade des Laufs
+
+- Clips + Transkripte + Ergebnis: `/root/audio/messenger_pe_2026-09-23/`
+- Geerntete Nachrichtenliste: `/tmp/pe_keep.json`
+- Bau-Skript: das Skill-Skript `messenger-chat-export/scripts/assemble.py`
+  (in diesem Lauf `/tmp/assemble.py`), Watcher: `scripts/watch_assemble.sh`
+- Kopie fuer den Nutzer:
+  `C:\Users\Spernau\Downloads\pe_2026-09-23_unterhaltung.txt`
+
+## Fallen (Makro-Engine und Daemon)
+
+- Goja-Makros kennen kein `window`/`document`; Seitenzustand nur ueber
+  `evaluate(...).result`.
+- Kein Top-Level-`return`; Wert des letzten Ausdrucks ist das Ergebnis.
+- `evaluate()` wartet keine Promises ab: Arbeit anstossen, Ergebnis in `window.__x`,
+  nach `sleep()` zweites `evaluate`.
+- Der Seitenzustand ueberlebt einen Daemon-Neustart. Vor einem Wiederholungslauf
+  `window.__dlDone`/`window.__knownBlobs` zuruecksetzen, sonst meldet der Batch "done"
+  und tut nichts (genau das passierte beim ersten Versuch nach dem Neustart).
+- `allow_downloads` muss ueber die Browser-Verbindung gehen (`page.Browser()`); ueber die
+  Seiten-Session laeuft `Browser.setDownloadBehavior` in einen Timeout. Der Aufruf kann
+  direkt nach einem Seitenwechsel in einen Timeout laufen - dann per CLI wiederholen und
+  die Makro-Zeile weglassen.
+- Eine Blase im Zustand "Pause" (Clip laeuft noch) pausiert beim naechsten Klick statt
+  abzuspielen: Zustand pruefen, einmal stoppen, dann klicken.
+- Clips ausserhalb des geladenen Fensters muessen erst per Scrollen ins DOM geholt
+  werden; das Scrollziel ist nicht stabil, zur Sicherheit von unten nach oben arbeiten.
+
+## Offene Punkte
+
+- Das Feature `allow-downloads` (Daemon-Aktion, Makro-Global, Client-Parsing, Tests) ist
+  noch nicht committet - siehe `git status`.
+- Ein Satz in AGENTS.md (Abschnitt "Messenger DOM Walk") behauptet noch, Scrollen in
+  aeltere Nachrichten funktioniere nicht. Die Korrektur braucht eine Bestaetigung von
+  Martin, das Schreibfenster lief ab.
+- Objektive Gegenprobe auf Chats mit anderen Teilnehmern (Gruppenchat, Medienanhang)
+  steht aus.
+- Der Zeitraum endet mit dem, was der Client kennt. Fuer einen laufenden Chat heisst das:
+  unmittelbar vor dem Export neu laden, sonst fehlt der letzte Rest.

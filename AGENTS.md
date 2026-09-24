@@ -55,7 +55,9 @@
 - Confirm iframe content is reachable by running `gui-browser/head` (e.g., `{"level":"4"}`) and looking for timestamp headers like “Today at 3:24 PM”.
 - Use `gui-browser/run_js` to iterate `div[role="row"]` nodes: treat rows with `h4` as timestamp markers, and for other rows capture the sender from the first direct `span`, message text from `div[dir="auto"]` spans, and audio durations via `row.innerText` regex checks.
 - Return an array of `{sender, timestamp, text?, audioDuration?}` objects (slice as needed) to report the latest messages.
-- We have not yet found a reliable way to load older items—previous mouse wheel and JS scroll attempts have failed—so take note when history is truncated and report back for follow-up. Use `row.outerHTML` captures when you need to inspect structure before extracting new fields.
+- Scrolling older history DOES work: find the scroll container inside `[role="main"]` (computed `overflow-y auto|scroll` and `scrollHeight > clientHeight`), tag it with an id, then step `scrollTop -= 700..900` with ~1.3 s pause between steps. Growing `scrollHeight` proves older pages are loading. Mouse wheel and small `scrollBy` on the window hit the wrong element and are the reason older items looked unreachable. Use `row.outerHTML` captures when you need to inspect structure before extracting new fields.
+- Prefer `[data-message-id]` elements over `div[role="row"]` and join the numeric message id against the client's local IndexedDB registers (`messenger_web_fts_v1_*` / `ftsIndexV3`, `reverb_v1_*` / `message`) for millisecond timestamps: the visible labels ("Wednesday 2:25pm") are ambiguous within a week, and voice messages carry no text at all. The list is virtualised and drops the newest range once you page far up - for current messages reload the page and harvest immediately.
+- Full procedure incl. audio capture and verification: `docs/messenger-conversation-export.md` (Hermes skill `messenger-chat-export`).
 
 ## MCP Messenger Voice Capture Playbook
 - Ensure network logging stays enabled (`network_set_logging` with `{"enabled":true}` or `roderik netlog enable`) before triggering playback so audio fetches land in the structured log.
@@ -64,7 +66,9 @@
 - Call `network_list` with filters like `{"type":["Media"],"mime":["audio"],"limit":20}` to surface recent audio fetches, then match by `response_timestamp`/URL against the DOM data.
 - Save each clip with `network_save`, supplying the matched `request_id` plus `filename_prefix` (sender), `filename_timestamp` (true), `timestamp_format` (e.g., `2006-01-02_150405`), and `filename_suffix` (e.g., `voice` or duration). Files drop into `user_data/downloads/`; repeat per clip to adjust labels.
 
-### Bulk Download & Labeling Shortcut
-- Run a DOM extraction (`run_js`) that lists voice bubbles with timestamp slug, order, and duration.
-- Fetch the same count of audio entries via `network_list` (`{"mime":["audio"],"type":["Media"],"limit":N,"tail":false}`). If counts differ, replay clips and retry.
-- Pair entries in order and call `network_save`, passing a full `filename` such as `pe_today-at-4-52pm_order06_00m56s.ogg`; skipping `filename` leaves the default `get_<requestID>` chunk in the middle. **Reminder:** replaying an older clip can push its request to the top of `network_list`, so redo the DOM scrape if anything was re-played before saving.
+### Bulk Download & Labeling (verified route, 2026-09-24)
+- Do not pair DOM order with `network_list` order: blob bodies are not retrievable via `network_save` ("No resource with given identifier found"), and replaying an older clip reshuffles the entry order, which produced 12 identical 22 KB files in the first attempt.
+- Grant downloads once per browser session: `roderik agent-client allow-downloads "C:\Users\<user>\Downloads"` (macro global `allow_downloads(path)`, daemon action `allow-downloads`). Chrome drops every automatic download after the first one per site, silently.
+- Per voice bubble: install a hook on `HTMLMediaElement.prototype.play` that records `this.src` and sets `this.muted = true`; `scrollIntoView({block:"center"})` on the bubble; read the play button's `getBoundingClientRect()`; `mouse_click(x, y)` (a JS `.click()` does not start playback); take the first unseen `blob:` URL from the play log; `fetch()` it in the page and save it through an `<a download>` anchor named `<tag>_<hhmm>_<sender>_<duration>_<messageId>.ogg`.
+- Verify each file: `OggS` magic plus `ffprobe` duration within ~2 s of the duration shown in the bubble. Identical sizes across different clips mean a stale blob URL was saved.
+- Work in batches of ~12 clips per macro call (macro timeout 240 s) and keep progress in the page; reset the progress markers before re-running, because page state survives a daemon restart.

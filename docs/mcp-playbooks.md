@@ -29,28 +29,19 @@ These playbooks assume the current MCP command-bus model:
   - Do not mix headless and desktop MCP servers in the same task unless you explicitly need both contexts.
 
 ## Messenger DOM Walk
-- Load Facebook with `agent_run` and `{"command":"load_url","args":{"url":"https://www.facebook.com/messages"}}` and have the operator open the target conversation.
-- Verify the iframe/content is reachable by running `agent_run` with `{"command":"snapshot"}` and checking for timestamp headers such as “Today at 3:24 PM”.
-- Use `agent_run` with `{"command":"run_js","args":{"script":"..."}}` to scan `div[role="row"]` elements:
-  - Rows containing an `h4` are timestamp separators; cache their text for the messages that follow.
-  - For other rows, read the sender from the first direct `span`, collect any message bodies from `div[dir="auto"]` spans, and detect audio clips by matching `row.innerText` against a `\d+:\d{2}` duration or by checking for audio controls.
-  - Return an array of entries shaped like `{sender, timestamp, text?, audioDuration?}` and slice/filter as needed before presenting to the user.
-- If the desired message hasn’t rendered yet, note that our scrolling attempts (`mouse wheel` or small JS `scrollBy`) currently fail to load older history; a working fallback is still outstanding.
-- When the DOM layout is unclear, capture `row.outerHTML` with `run_js` to inspect structure before refining selectors.
+- Load Facebook with `agent_run` + `load_url` and have the operator open the target conversation.
+- The accessible `[role="row"]` walk is superseded: rows are virtualised and the timestamps in them are relative ("Wednesday 2:25pm"), which is ambiguous within a week. Harvest `[data-message-id]` elements instead and join the numeric message id against the client's local registers (`messenger_web_fts_v1_*` / `ftsIndexV3`, `reverb_v1_*` / `message`) to get millisecond timestamps.
+- Text per bubble: `div[dir="auto"]` that is not under `[aria-hidden="true"]`; filter the hidden live-region strings ("Enter, Message sent", "Seen by"). Voice bubbles are marked by a `[role="button"][aria-label="Play"]` and carry a leading `\d+:\d{2}` duration in `innerText`.
+- Scrolling older history DOES work: find the scroll container inside `[role="main"]` (computed `overflow-y auto|scroll` with `scrollHeight > clientHeight`), tag it, then step `scrollTop -= 700..900` with ~1.3 s pause. Growing `scrollHeight` proves older pages are loading.
 
 ## Messenger Voice Message Capture
-- Before playback, make sure network logging is on via `agent_run` with `{"command":"network_set_logging","args":{"enabled":true}}` (or CLI `roderik netlog enable`).
-- Run the Messenger DOM walk (`run_js`) to locate target voice rows and note `{sender, timestamp, audioDuration}`.
-- Trigger Messenger to stream the clip (e.g., press the play button). The first fetch usually arrives as a `Media` resource with an `audio/*` MIME type; if it was cached earlier, replaying forces Chrome to re-request it and emit a fresh log entry.
-- List matching requests with `agent_run` + `network_list` — typical filter payload: `{"type":["Media"],"mime":["audio"],"tail":true,"limit":20}`. Verify `response_timestamp` and duration align with DOM metadata.
-- Persist each clip via `agent_run` + `network_save`, passing `request_id` plus naming options (`filename_prefix`, `filename_timestamp`, `timestamp_format`, `filename_suffix`). Example args: `{"request_id":"1234.5","filename_prefix":"alice","filename_suffix":"voice","filename_timestamp":true,"timestamp_format":"2006-01-02_150405"}`.
-- Saved files default to `user_data/downloads/`; repeat the `network_save` call per voice message so each gets the correct sender/time label. If multiple clips share the same sender, rerun with updated suffixes rather than relying on one bulk save.
+- Playback only starts from a trusted click: CDP `mouse_click` on the play button's coordinates after `scrollIntoView({block:"center"})`. A JavaScript `.click()` leaves the button on "Play" and requests nothing.
+- Hook `HTMLMediaElement.prototype.play` first (also set `this.muted = true`): the player uses a detached audio element (`new Audio()`, never in the DOM) whose `blob:` src is the clip. Take the first blob URL not seen before - it belongs to the clip you clicked.
+- Fetch that blob URL in the page context to get the decrypted Ogg bytes and save them through an `<a download>` anchor. `network_save` cannot help here: blob bodies are not retrievable ("No resource with given identifier found"), and the newest `Media` entry in `network_list` may be the stale URL of a previously played clip.
+- Chrome allows exactly ONE automatic download per site; every further one is dropped silently. Grant downloads with the daemon action `allow-downloads <dir>` (CLI) or the macro global `allow_downloads(path)` before the first save.
+- Verify every clip: `OggS` magic plus `ffprobe` duration within ~2 s of the duration shown in the bubble. Identical sizes for different clips mean a stale blob URL was saved.
 
-> For a deeper R&D experiment that mines Messenger’s existing GraphQL traffic (still only observing what the browser already fetched) to improve labeling and timestamping of voice messages, see `docs/messenger-graphql-rnd.md`.
-
-### Messenger Voice Message Bulk Download & Labeling
-- With Messenger open on the desired thread, run `run_js` that collects voice bubbles in page order, capturing timestamp label, derived slug (`timestampKey`), and duration. Store this list for pairing.
-- Call `network_list` with `{"mime":["audio"],"type":["Media"],"limit":N,"tail":false}` (`N` = voice bubble count) to retrieve audio requests in chronological order. Confirm counts match; if not, replay clips until they do.
-- Zip the DOM list with the network entries top-to-bottom. For each pair, build a full filename like `pe_today-at-4-52pm_order06_00m56s.ogg` and pass it via the `filename` argument to `network_save`; otherwise the default base (`get_<requestID>`) will stay in the middle of the name. Keep `filename_timestamp` off, since the timestamp is already encoded in the slug. **Caution:** Messenger can re-request older clips when you replay them, reshuffling their appearance in `network_list`; re-run the DOM extraction after any playback and double-check pairing before saving.
-- Saved clips land under `user_data/downloads/` (e.g., `C:\Users\<user>\AppData\Roaming\roderik\user_data\downloads`). Verify file sizes roughly match expectations (longer clips → larger files). Re-run `network_save` if any were missing bodies.
-- Record the mapping (order, request ID, timestamp, duration, file path) so operators can trace each audio file back to its chat bubble.
+> Full procedure, pitfalls and the verification numbers of the first complete run:
+> `docs/messenger-conversation-export.md` (skill: `messenger-chat-export`). The older
+> GraphQL-only R&D notes stay in `docs/messenger-graphql-rnd.md` for history; E2EE
+> threads carry no cleartext in their traffic, so GraphQL is not a text source.
