@@ -218,3 +218,18 @@ Ergebnis 22.09.2026: 17 Nachrichten, 9 Audio, 7 Text, 1 ohne Text; alle 9 Clips 
   steht aus.
 - Der Zeitraum endet mit dem, was der Client kennt. Fuer einen laufenden Chat heisst das:
   unmittelbar vor dem Export neu laden, sonst fehlt der letzte Rest.
+
+## Offen: Anhaenge und vier Zeilen am 21.09.
+
+- Anhaenge (Text-/Office-Dateien) sind im DOM sichtbar: am 21.09. liest eine Inspektion
+  den Namen "Bird_Geschichte_stichpunkt_final.txt" aus dem HTML einer Zeile. Die Ernte
+  uebernimmt den Namen noch NICHT; das Dokument zeigt weiter "(kein Text erfasst)".
+- Betroffen sind am 21.09. vier Zeilen: 12:38, 14:48, 15:04 und 22:00. Die Zeile 22:00 ist
+  laut Inspektion ein verpasster Anruf ("Missed audio call ..."), wird aber noch nicht als
+  Anruf gezaehlt.
+- Beobachtung: eine Einzelinspektion mit langsamem Scrollen sieht den Text dieser Zeilen,
+  der Tageslauf bisher nicht. Vermutung: der Inhalt wird verzoegert nachgeladen und die
+  Zeile ist beim Ueberfahren noch leer.
+- Naechster Schritt: diese IDs gezielt anfahren und nach dem Sichtbarwerden laenger warten
+  (zwei bis drei Sekunden), dann erneut lesen; danach Anhang-Download als eigene Ausbaustufe
+  (Martin: nicht jetzt wichtig, aber fuer spaeter gewuenscht).
