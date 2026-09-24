@@ -539,7 +539,7 @@ func runJSHandler(ctx context.Context, args map[string]interface{}) (aitools.Res
 			if showErrors {
 				return aitools.Result{Text: msg}, nil
 			}
-			return aitools.Result{}, fmt.Errorf(msg)
+			return aitools.Result{}, fmt.Errorf("%s", msg)
 		}
 
 		script, _ := args["script"].(string)
