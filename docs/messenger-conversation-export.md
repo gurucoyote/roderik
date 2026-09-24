@@ -233,3 +233,14 @@ Ergebnis 22.09.2026: 17 Nachrichten, 9 Audio, 7 Text, 1 ohne Text; alle 9 Clips 
 - Naechster Schritt: diese IDs gezielt anfahren und nach dem Sichtbarwerden laenger warten
   (zwei bis drei Sekunden), dann erneut lesen; danach Anhang-Download als eigene Ausbaustufe
   (Martin: nicht jetzt wichtig, aber fuer spaeter gewuenscht).
+
+## Notiz: Offline-Datenexport (nicht gebraucht, nur festgehalten)
+
+Fuer die alte Historie (der Chat ist mehrere Jahre alt) ist der Browserweg ungeeignet.
+Die Notiz mit beiden Exportwegen (allgemeiner Facebook-Datenexport und der eigene Download
+fuer Ende-zu-Ende-verschluesselte Chats), der JSON-Struktur, den Fallstricken und dem, was
+daraus gebaut werden kann, liegt im Skill:
+~/.hermes/skills/devops/messenger-chat-export/references/offline-datenexport.md
+
+Entscheidung vom 24.09.2026: kein Cronjob, Export nur von Hand anstossen; der tagweise
+Ruecklauf ist gestoppt (gefahren bis 07.09.2026); leere Tagesordner bleiben als Marker.
