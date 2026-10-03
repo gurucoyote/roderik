@@ -615,11 +615,27 @@ func pickBestTargetPage(browser *rod.Browser) (*rod.Page, error) {
 	if err != nil {
 		return nil, err
 	}
+	best := bestTargetFromInfos(res.TargetInfos)
+	if best == nil || best.TargetID == "" {
+		return nil, nil
+	}
+	return browser.PageFromTarget(best.TargetID)
+}
+
+// bestTargetFromInfos picks the page target that should become the session's
+// active page. Pure, so it can be tested without a browser.
+//
+// It prefers a user-facing target over everything else, and inside that group
+// the highest score wins. Our own scaffold page (the --app window / start tab
+// the daemon opens itself, see IsScaffoldTargetURL) carries a penalty, so a
+// real tab wins whenever one exists. When the scaffold page is the only page,
+// it is still selected through the bestAny fallback.
+func bestTargetFromInfos(infos []*proto.TargetTargetInfo) *proto.TargetTargetInfo {
 	var bestUser *proto.TargetTargetInfo
 	bestUserScore := -1
 	var bestAny *proto.TargetTargetInfo
 	bestAnyScore := -1
-	for _, info := range res.TargetInfos {
+	for _, info := range infos {
 		score := scoreTargetInfo(info)
 		if score > bestAnyScore {
 			bestAnyScore = score
@@ -630,14 +646,46 @@ func pickBestTargetPage(browser *rod.Browser) (*rod.Page, error) {
 			bestUser = info
 		}
 	}
-	best := bestUser
-	if best == nil {
-		best = bestAny
+	if bestUser != nil {
+		return bestUser
 	}
-	if best == nil || best.TargetID == "" {
-		return nil, nil
+	return bestAny
+}
+
+// normalizeTargetURL makes two spellings of the same page comparable.
+func normalizeTargetURL(url string) string {
+	return strings.ToLower(strings.TrimRight(strings.TrimSpace(url), "/"))
+}
+
+// ScaffoldTargetPenalty is subtracted from the score of a target that is one of
+// the daemon's own scaffold pages. Large enough that a real user tab always
+// wins, small enough that the scaffold page survives as the last resort.
+const ScaffoldTargetPenalty = 4
+
+// IsScaffoldTargetURL reports whether url is one of the daemon's own scaffold
+// pages: the RODERIK_DESKTOP_START_URL window/tab that Chrome is launched with.
+//
+// Background (2026-10-03): with a fixed --remote-debugging-port the attach
+// happens earlier than the file-based path, so Chrome still has only that
+// scaffold page open. It is a plain http(s) page, so the old scorer rated it
+// exactly as high as a real user tab and, on a tie, the first target in
+// Chrome's list won. The session then bound to https://example.com/roderik-sync
+// instead of the tab that was meant. The scaffold page must never outrank a
+// real user tab.
+func IsScaffoldTargetURL(url string) bool {
+	u := normalizeTargetURL(url)
+	if u == "" {
+		return false
 	}
-	return browser.PageFromTarget(best.TargetID)
+	for _, candidate := range []string{
+		os.Getenv("RODERIK_DESKTOP_START_URL"),
+		desktopStartURL(),
+	} {
+		if c := normalizeTargetURL(candidate); c != "" && c == u {
+			return true
+		}
+	}
+	return false
 }
 
 func isUserFacingURL(url string) bool {
@@ -690,6 +738,11 @@ func scoreTargetInfo(info *proto.TargetTargetInfo) int {
 	}
 	if isEmptyTabURL(info.URL) {
 		score--
+	}
+	// Our own scaffold page must never outrank a real user tab (see
+	// IsScaffoldTargetURL for the 2026-10-03 evidence).
+	if IsScaffoldTargetURL(info.URL) {
+		score -= ScaffoldTargetPenalty
 	}
 	return score
 }

@@ -2806,6 +2806,13 @@ func scoreTarget(info *proto.TargetTargetInfo) int {
 	if isEmptyTabURL(info.URL) {
 		score--
 	}
+	// Same rule as in internal/desktop: the daemon's own scaffold page
+	// (RODERIK_DESKTOP_START_URL) must never outrank a real user tab. Without
+	// this the session bound to https://example.com/roderik-sync whenever the
+	// attach happened before the user's tabs were restored (2026-10-03).
+	if desktop.IsScaffoldTargetURL(info.URL) {
+		score -= desktop.ScaffoldTargetPenalty
+	}
 	return score
 }
 
@@ -2857,6 +2864,9 @@ func fallbackDevToolsURL(cfg Config) (string, bool) {
 		if isUserFacingURL(info.URL) {
 			score += 3
 		}
+		if desktop.IsScaffoldTargetURL(info.URL) {
+			score -= desktop.ScaffoldTargetPenalty
+		}
 		if score > bestScore {
 			bestScore = score
 			best = &info
@@ -2885,6 +2895,9 @@ func fallbackDevToolsTitle(cfg Config) (string, bool) {
 		}
 		if isUserFacingURL(info.URL) {
 			score += 2
+		}
+		if desktop.IsScaffoldTargetURL(info.URL) {
+			score -= desktop.ScaffoldTargetPenalty
 		}
 		if score > bestScore {
 			bestScore = score

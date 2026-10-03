@@ -102,19 +102,62 @@ default** until the binding is fixed. Today a fixed port buys
 | --- | --- | --- |
 | Poll the configured port directly when `port != "0"` | `internal/desktop/desktop.go`, in `AttachToWindowsChrome` | Chrome writes no `DevToolsActivePort` file when a fixed port is given, so the file-based wait could never succeed. Without this, a fixed port was simply unattachable. |
 | `.NoDefaultDevice()` on `rod.New()` | `internal/desktop/desktop.go`, in `attachViaWebSocket` | Keep the real Windows user agent; stop the Mac laptop emulation on the user's own browser. |
+| Scaffold-page penalty in every target scorer | `internal/desktop/desktop.go`, `internal/agent/daemon/daemon.go` | A real user tab must outrank the daemon's own start page, so a fixed port binds to the intended page. See "The binding fix" below. |
 
-## What a permanent solution still needs
+## The binding fix (2026-10-03)
 
-The fingerprint problem is not solved by the override alone. The remaining
-work, in the order that makes sense:
+Root cause found by reading the selection code, not by guessing: the daemon's
+own start page is a plain `https://` URL, so `scoreTargetInfo` /
+`scoreTarget` rated it exactly as high as a real user tab (attached +1, title
++1, url +1, user-facing +4, http +2). With equal scores the first target in
+Chrome's list wins. And the attach on a fixed port happens *earlier* than on
+the file-based path, so at that moment the scaffold page is often the only or
+the first target.
 
-1. Fix the page binding so a fixed port binds to the intended page. Then a
-   fixed port can become the default and `navigator.webdriver` is `false`
-   without an opt-in. This is the item that would solve it "for everyone".
-2. Re-measure after that change: `navigator.webdriver`, real UA, and one full
-   desktop task (harvest or macro) end to end, not just the probe.
-3. Only then consider whether more fingerprint surface matters (the probe used
-   here only covers `webdriver`, UA and device pixel ratio).
+Fix: every target scorer now subtracts `desktop.ScaffoldTargetPenalty` (4)
+when the target URL is one of the daemon's own scaffold pages, i.e. matches
+`RODERIK_DESKTOP_START_URL` (or the built-in default when unset). A real tab
+therefore always outranks it, while the scaffold page is still selected
+through the `bestAny` fallback when it is the only page open.
+
+Applied in all four places that score targets, so the whole class is fixed and
+`get url` / `get title` fallbacks cannot resurrect the old behaviour:
+
+| Function | File |
+| --- | --- |
+| `scoreTargetInfo` | `internal/desktop/desktop.go` |
+| `scoreTarget` | `internal/agent/daemon/daemon.go` |
+| `fallbackDevToolsURL` (inline scorer) | `internal/agent/daemon/daemon.go` |
+| `fallbackDevToolsTitle` (inline scorer) | `internal/agent/daemon/daemon.go` |
+
+The definition of "scaffold page" lives once, in
+`desktop.IsScaffoldTargetURL`, and the daemon imports it. Page selection was
+also extracted into the pure function `bestTargetFromInfos` so it can be
+tested without a browser.
+
+Tests: `internal/desktop/scaffold_target_test.go` and
+`internal/agent/daemon/scaffold_target_test.go`. They assert the real tab wins
+in both target orders, that the scaffold page survives as the last resort, that
+ordinary tabs are untouched, and - in `TestScaffoldRuleIsWhatBreaksTheTie` -
+they reproduce the original tie so the regression cannot come back silently.
+
+## Still open
+
+1. **Live end-to-end verification is not done.** The unit tests prove the
+   ranking; nobody has yet run a real harvest or macro with a fixed port and
+   `RODERIK_DESKTOP_START_URL` set. Doing so needs a daemon and Chrome restart,
+   so it has to be scheduled deliberately.
+2. **Two real tabs still tie.** When several ordinary tabs score equally the
+   winner is still the first one in Chrome's list. The frontmost/visible tab is
+   not considered; noted already on 2026-02-27 in `currentinvestigation.txt`.
+   A fix needs a per-page round trip (`document.visibilityState` / focus), which
+   is a different cost class.
+3. **The scorer is duplicated.** `isUserFacingURL`, `isEmptyTabURL` and the
+   scoring live in both `internal/desktop` and `internal/agent/daemon` with
+   identical bodies. This change kept them in sync by hand; they are one
+   refactor away from diverging again.
+4. Only after all of that does it make sense to make a fixed port the default
+   so that `navigator.webdriver === false` comes without an opt-in.
 
 ## Triage order for an empty harvest
 
