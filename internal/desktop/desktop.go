@@ -93,6 +93,15 @@ func AttachToWindowsChrome(ctx context.Context, cfg AttachConfig) (AttachResult,
 		return AttachResult{}, fmt.Errorf("failed to start Windows Chrome: %w", err)
 	}
 
+	// A fixed (non-zero) debug port makes Chrome skip the DevToolsActivePort file
+	// entirely, so the file-based wait below can never succeed. Poll the configured
+	// port directly instead.
+	if port := desktopRemoteDebugPort(); port != "0" {
+		if wsURL, hostUsed, err := pollWebSocketURLForPort(ctx, logf, port, pollConfig{}); err == nil {
+			return attachViaWebSocket(logf, wsURL, hostUsed)
+		}
+	}
+
 	// After launching, prefer profile-specific DevToolsActivePort so we don't
 	// accidentally attach to a different Chrome instance also listening on 9222.
 	if wsURL, hostUsed, ok := waitDevToolsFromActivePortForProfile(ctx, logf, userDataDir, pollConfig{}); ok {
@@ -482,7 +491,11 @@ func attachViaWebSocket(logf func(string, ...interface{}), wsURL, hostUsed strin
 	}
 
 	logf("connecting to WebSocket URL: %s\n", wsURL)
-	browser := rod.New().ControlURL(wsURL)
+	// NoDefaultDevice: rod emulates devices.LaptopWithMDPIScreen (Mac-UA!) on every
+	// page object it creates. On the user's own desktop Chrome that silently rewrites
+	// navigator.userAgent to "Macintosh ... Chrome/114" and overrides screen metrics -
+	// a bot red flag and a change to the user's real browser. Keep the real UA.
+	browser := rod.New().ControlURL(wsURL).NoDefaultDevice()
 	if err := browser.Connect(); err != nil {
 		return AttachResult{}, fmt.Errorf("failed to connect to Chrome DevTools at %s: %w", wsURL, err)
 	}
