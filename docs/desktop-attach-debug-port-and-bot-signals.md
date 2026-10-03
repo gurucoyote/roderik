@@ -141,22 +141,41 @@ in both target orders, that the scaffold page survives as the last resort, that
 ordinary tabs are untouched, and - in `TestScaffoldRuleIsWhatBreaksTheTie` -
 they reproduce the original tie so the regression cannot come back silently.
 
+## Live verification (2026-10-03)
+
+Run on a throwaway Chrome profile with a fixed port of 9444, so the other
+session's Chrome (which was live on a dynamic port at the time) was never
+touched. Both binaries were run against the same frozen state: a freshly
+created profile, one scaffold `--app` page at `https://example.com/roderik-sync`,
+and one real tab at `https://www.wikipedia.org/` added over raw CDP. Chrome
+reported the scaffold page before the real tab in both runs, and both attaches
+saw the same three page targets.
+
+| Binary | Active page after attach | `get url` |
+| --- | --- | --- |
+| `1befb23` (before the fix) | "Example Domain" | `https://example.com/roderik-sync` |
+| `e09b44f` (with the fix) | "Wikipedia" | `https://www.wikipedia.org/` |
+
+The bug is therefore reproducible on demand, and the fix removes it. In the
+same session the fingerprint came out clean on the fixed port:
+`navigator.webdriver === false`, the real user agent
+(`Windows NT 10.0 ... Chrome/154.0.0.0`) and `devicePixelRatio === 1.5`.
+
+Not covered by this run: a full harvest or macro, and the empty-harvest triage
+from `learnings.txt` end to end. The binding itself is verified.
+
 ## Still open
 
-1. **Live end-to-end verification is not done.** The unit tests prove the
-   ranking; nobody has yet run a real harvest or macro with a fixed port and
-   `RODERIK_DESKTOP_START_URL` set. Doing so needs a daemon and Chrome restart,
-   so it has to be scheduled deliberately.
-2. **Two real tabs still tie.** When several ordinary tabs score equally the
+1. **Two real tabs still tie.** When several ordinary tabs score equally the
    winner is still the first one in Chrome's list. The frontmost/visible tab is
    not considered; noted already on 2026-02-27 in `currentinvestigation.txt`.
    A fix needs a per-page round trip (`document.visibilityState` / focus), which
    is a different cost class.
-3. **The scorer is duplicated.** `isUserFacingURL`, `isEmptyTabURL` and the
+2. **The scorer is duplicated.** `isUserFacingURL`, `isEmptyTabURL` and the
    scoring live in both `internal/desktop` and `internal/agent/daemon` with
    identical bodies. This change kept them in sync by hand; they are one
    refactor away from diverging again.
-4. Only after all of that does it make sense to make a fixed port the default
+3. Only after all of that does it make sense to make a fixed port the default
    so that `navigator.webdriver === false` comes without an opt-in.
 
 ## Triage order for an empty harvest
