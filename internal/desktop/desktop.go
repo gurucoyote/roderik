@@ -510,22 +510,24 @@ func attachViaWebSocket(logf func(string, ...interface{}), wsURL, hostUsed strin
 	var page *rod.Page
 	if best, err := pickBestTargetPage(browser); err == nil && best != nil {
 		page = best.Context(context.Background())
-		if _, err := page.Activate(); err != nil {
-			logf("warning: failed to activate page: %v\n", err)
-		}
-		if err := (proto.PageBringToFront{}).Call(page); err != nil {
-			logf("warning: failed to bring page to front: %v\n", err)
-		}
-		if info, err := page.Timeout(2 * time.Second).Info(); err == nil && info != nil && info.Title != "" {
-			logf("active page title: %s\n", info.Title)
-		}
 	} else if len(pages) == 0 {
 		// Avoid creating blank tabs/windows during attach; let caller retry/retarget.
 		logf("warning: attached browser has no pages yet\n")
 	} else {
 		page = pages[0].Context(context.Background())
+	}
+
+	// A long-lived page can stop answering CDP while the browser node stays
+	// healthy: the target is still listed, but every page-level call runs into a
+	// timeout (verified live 2026-10-09 on the Messenger E2EE chat after ~12h of
+	// tab life). Detect that on attach and replace the dead tab instead of
+	// failing every request until a human intervenes.
+	if healed := healUnresponsivePage(browser, wsURL, page, logf); healed != nil {
+		page = healed
+	}
+	if page != nil {
 		if _, err := page.Activate(); err != nil {
-			return AttachResult{}, fmt.Errorf("failed to activate Chrome page: %w", err)
+			logf("warning: failed to activate page: %v\n", err)
 		}
 		if err := (proto.PageBringToFront{}).Call(page); err != nil {
 			logf("warning: failed to bring page to front: %v\n", err)
@@ -620,6 +622,187 @@ func pickBestTargetPage(browser *rod.Browser) (*rod.Page, error) {
 		return nil, nil
 	}
 	return browser.PageFromTarget(best.TargetID)
+}
+
+// probePageAlive does a cheap page-level call with a short timeout. It is the
+// liveness probe for a page whose DevTools agent may have stopped answering:
+// the browser node can be perfectly healthy while the page target silently
+// ignores every page-level command.
+func probePageAlive(page *rod.Page, timeout time.Duration) error {
+	if page == nil {
+		return errors.New("desktop: nil page")
+	}
+	_, err := page.Timeout(timeout).Info()
+	return err
+}
+
+// isTransientPageError mirrors daemon.isDesktopTransientError for the desktop
+// package, so the self-heal only fires on connection-level failures and never
+// on a genuine protocol error.
+func isTransientPageError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(strings.TrimSpace(err.Error()))
+	if msg == "" {
+		return false
+	}
+	for _, marker := range []string{
+		"context deadline exceeded",
+		"target closed",
+		"websocket: close",
+		"connection reset",
+		"closed network connection",
+		"broken pipe",
+		"eof",
+		"no active page target available yet",
+	} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// healUnresponsivePage returns a working page. When page looks alive (or fails
+// for a non-transient reason) it is returned unchanged. When it is
+// transiently unresponsive, the dead tab is replaced by a fresh tab with the
+// same URL and the new page is returned. On failure the original page is
+// returned so the caller keeps its previous behaviour.
+func healUnresponsivePage(browser *rod.Browser, wsURL string, page *rod.Page, logf func(string, ...interface{})) *rod.Page {
+	if page == nil {
+		return nil
+	}
+	perr := probePageAlive(page, selfHealProbeTimeout)
+	if perr == nil || !isTransientPageError(perr) {
+		return page
+	}
+	logf("warning: page %s did not answer probe (%v); attempting self-heal\n", page.TargetID, perr)
+	healed, herr := recreateUnresponsivePage(browser, wsURL, logf)
+	if herr != nil {
+		logf("warning: page self-heal failed: %v\n", herr)
+		return page
+	}
+	return healed
+}
+
+// selfHealProbeTimeout bounds the liveness probe so a dead page is detected
+// quickly instead of waiting for the full 30s browser timeout on every call.
+const selfHealProbeTimeout = 4 * time.Second
+
+// recreateUnresponsivePage is the programmatic form of the manual "stale tab"
+// fix. It lists the browser's page targets over the DevTools HTTP endpoint -
+// which keeps working while the dead page's own DevTools agent does not - then
+// creates a fresh tab for the best user-facing URL and closes the dead target.
+//
+// It refuses to touch the daemon's own scaffold page or any non-user page, so a
+// self-heal can never turn the scaffold window into a user tab or navigate the
+// user somewhere unexpected.
+func recreateUnresponsivePage(browser *rod.Browser, wsURL string, logf func(string, ...interface{})) (*rod.Page, error) {
+	if browser == nil {
+		return nil, errors.New("desktop: no browser for page self-heal")
+	}
+	infos, err := listTargetsViaHTTP(wsURL)
+	if err != nil {
+		return nil, fmt.Errorf("desktop: list targets for self-heal: %w", err)
+	}
+	dead, err := pickSelfHealTarget(infos)
+	if err != nil {
+		return nil, err
+	}
+	logf("self-heal: recreating unresponsive tab %s (%s)\n", dead.TargetID, dead.URL)
+	res, err := proto.TargetCreateTarget{URL: dead.URL}.Call(browser)
+	if err != nil {
+		return nil, fmt.Errorf("desktop: create replacement tab: %w", err)
+	}
+	page, err := browser.PageFromTarget(res.TargetID)
+	if err != nil {
+		return nil, fmt.Errorf("desktop: attach replacement tab: %w", err)
+	}
+	if _, err := page.Activate(); err != nil {
+		logf("self-heal: warning: activate replacement tab: %v\n", err)
+	}
+	if err := (proto.PageBringToFront{}).Call(page); err != nil {
+		logf("self-heal: warning: bring replacement tab to front: %v\n", err)
+	}
+	if _, err := (proto.TargetCloseTarget{TargetID: dead.TargetID}).Call(browser); err != nil {
+		logf("self-heal: warning: close dead tab %s: %v\n", dead.TargetID, err)
+	}
+	logf("self-heal: replaced tab -> %s\n", res.TargetID)
+	return page, nil
+}
+
+// pickSelfHealTarget chooses which target the self-heal should replace: the
+// best user-facing page. It refuses the daemon's own scaffold page and any
+// non-user page, so a self-heal can never turn the scaffold window into a user
+// tab.
+func pickSelfHealTarget(infos []*proto.TargetTargetInfo) (*proto.TargetTargetInfo, error) {
+	dead := bestTargetFromInfos(infos)
+	if dead == nil || dead.TargetID == "" {
+		return nil, errors.New("desktop: no page target to replace")
+	}
+	if !isUserFacingURL(dead.URL) || IsScaffoldTargetURL(dead.URL) {
+		return nil, fmt.Errorf("desktop: refusing to self-heal non-user page %q", dead.URL)
+	}
+	return dead, nil
+}
+
+// devToolsHTTPBase turns the browser WebSocket URL into the DevTools HTTP base.
+// ws://127.0.0.1:49340/devtools/browser/<id> -> http://127.0.0.1:49340
+func devToolsHTTPBase(wsURL string) string {
+	trimmed := strings.TrimSpace(wsURL)
+	if i := strings.Index(trimmed, "://"); i >= 0 {
+		trimmed = trimmed[i+3:]
+	}
+	if i := strings.Index(trimmed, "/"); i >= 0 {
+		trimmed = trimmed[:i]
+	}
+	if trimmed == "" {
+		return ""
+	}
+	return "http://" + trimmed
+}
+
+// listTargetsViaHTTP lists page/app targets through the DevTools HTTP endpoint
+// (/json/list). Unlike proto.TargetGetTargets it needs no healthy CDP session,
+// so it is usable precisely when the page - and sometimes the whole CDP
+// connection - is wedged.
+func listTargetsViaHTTP(wsURL string) ([]*proto.TargetTargetInfo, error) {
+	base := devToolsHTTPBase(wsURL)
+	if base == "" {
+		return nil, errors.New("desktop: cannot derive DevTools HTTP base")
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get(base + "/json/list")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("json/list status %d", resp.StatusCode)
+	}
+	var entries []struct {
+		ID    string `json:"id"`
+		Type  string `json:"type"`
+		Title string `json:"title"`
+		URL   string `json:"url"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&entries); err != nil {
+		return nil, err
+	}
+	infos := make([]*proto.TargetTargetInfo, 0, len(entries))
+	for _, e := range entries {
+		if e.Type != "page" && e.Type != "app" {
+			continue
+		}
+		infos = append(infos, &proto.TargetTargetInfo{
+			TargetID: proto.TargetTargetID(e.ID),
+			Type:     proto.TargetTargetInfoType(e.Type),
+			Title:    e.Title,
+			URL:      e.URL,
+		})
+	}
+	return infos, nil
 }
 
 // bestTargetFromInfos picks the page target that should become the session's
