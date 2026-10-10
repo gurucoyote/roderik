@@ -180,6 +180,40 @@ func TestFindFreshDuplicateIgnoresOriginalAndOtherURLs(t *testing.T) {
 	}
 }
 
+func TestBrowserNodeReachableUsesHTTP(t *testing.T) {
+	ok := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/json/version" {
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"Browser":"Chrome/154"}`))
+	}))
+	defer ok.Close()
+	if !browserNodeReachable("ws://" + ok.Listener.Addr().String() + "/devtools/browser/x") {
+		t.Error("expected a 200 /json/version to count as reachable")
+	}
+
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer bad.Close()
+	if browserNodeReachable("ws://" + bad.Listener.Addr().String() + "/devtools/browser/x") {
+		t.Error("a 500 must not count as reachable")
+	}
+
+	dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	addr := dead.Listener.Addr().String()
+	dead.Close()
+	if browserNodeReachable("ws://" + addr + "/devtools/browser/x") {
+		t.Error("a closed endpoint must not count as reachable")
+	}
+
+	if browserNodeReachable("") {
+		t.Error("an empty ws URL must not count as reachable")
+	}
+}
+
 type testErr struct{ msg string }
 
 func (e *testErr) Error() string { return e.msg }

@@ -508,6 +508,13 @@ func attachViaWebSocket(logf func(string, ...interface{}), wsURL, hostUsed strin
 	// removed it). Treat the CDP listing as best effort; the page itself is
 	// picked from the DevTools HTTP listing, which keeps working while a page or
 	// even the CDP session is wedged.
+	// NOTE: do NOT list pages through a Timeout clone. rod's Browser.Timeout puts a
+	// deadline on the context, PageFromTarget derives the page context from it and
+	// caches the page, so every later page/browser call on it dies with "context
+	// deadline exceeded" once the deadline passes (hit live 2026-10-10: a 4s
+	// listing made allow-downloads and the harvest macro fail on every request).
+	// The plain browser keeps the page context alive; the listing is only used by
+	// the legacy fallback anyway.
 	pages, listErr := browser.Pages()
 	if listErr != nil {
 		logf("warning: CDP page listing failed (%v); using DevTools HTTP listing\n", listErr)
@@ -710,13 +717,16 @@ func resolveAttachPage(browser *rod.Browser, wsURL string, pages rod.Pages, logf
 			logf("warning: no live, user-facing page target to attach\n")
 			return nil
 		}
-		// Only replace a tab while the browser node itself still answers. When the
-		// laptop sleeps or is locked, every page call times out and recreating
-		// would add a fresh tab per request - measured live on 2026-10-10: 105
-		// creates and 103 failed binds inside one 4h sleep window. Waiting is the
-		// right move there; the next awake request recreates the tab.
-		if _, verr := browser.Timeout(selfHealProbeTimeout).Version(); verr != nil {
-			logf("warning: browser node not answering (%v); deferring page recreation until the machine is available again\n", verr)
+		// Only replace a tab while Chrome itself is still reachable. When the
+		// laptop sleeps or is locked, the DevTools endpoint stops answering and
+		// recreating would just add a fresh tab per request - measured live on
+		// 2026-10-10: 105 creates and 103 failed binds inside one 4h sleep window.
+		// Deliberately an HTTP check, not a CDP call: after a dead page has been
+		// listed, the daemon's CDP pipeline can be jammed while a fresh connection
+		// (and HTTP) answers fine - a CDP version check then wrongly reported
+		// "browser not answering" and blocked the very heal that was needed.
+		if !browserNodeReachable(wsURL) {
+			logf("warning: Chrome DevTools HTTP endpoint not answering; deferring page recreation until the machine is available again\n")
 			return nil
 		}
 		logf("warning: no live tab for %q; recreating it\n", best.URL)
@@ -840,10 +850,10 @@ func recreateUnresponsivePage(browser *rod.Browser, wsURL string, logf func(stri
 	if err != nil {
 		return nil, err
 	}
-	// Same sleep guard as the main path: never create tabs against a browser
-	// node that has stopped answering (see resolveAttachPage).
-	if _, verr := browser.Timeout(selfHealProbeTimeout).Version(); verr != nil {
-		return nil, fmt.Errorf("desktop: browser node not answering (%w); deferring recreation", verr)
+	// Same reachability guard as the main path: never create tabs against a
+	// DevTools endpoint that has stopped answering (see resolveAttachPage).
+	if !browserNodeReachable(wsURL) {
+		return nil, errors.New("desktop: DevTools endpoint not answering; deferring recreation")
 	}
 	return recreateTargetTab(browser, wsURL, dead, logf)
 }
@@ -893,7 +903,8 @@ func recreateTargetTab(browser *rod.Browser, wsURL string, target *proto.TargetT
 		}
 	}
 	logf("self-heal: replaced tab %s -> %s\n", target.TargetID, created)
-	return page, nil
+	// Strip any inherited deadline so the caller gets a page that stays usable.
+	return page.Context(context.Background()), nil
 }
 
 // findFreshDuplicate looks for a tab that is not the original target and serves
@@ -986,6 +997,29 @@ func listTargetsViaHTTP(wsURL string) ([]*proto.TargetTargetInfo, error) {
 		})
 	}
 	return infos, nil
+}
+
+// browserNodeReachable reports whether Chrome's DevTools HTTP endpoint answers.
+//
+// It deliberately uses HTTP instead of a CDP call: after a dead page has been
+// listed, the daemon's own CDP pipeline can be jammed while a fresh connection -
+// and the HTTP endpoint - answer fine. A CDP version check then wrongly reported
+// "browser not answering" and blocked the very self-heal that was needed
+// (measured live 2026-10-10, 75 blocked rounds). During a real sleep or lock the
+// HTTP endpoint stops answering too, so this still defers correctly then.
+func browserNodeReachable(wsURL string) bool {
+	base := devToolsHTTPBase(wsURL)
+	if base == "" {
+		return false
+	}
+	client := &http.Client{Timeout: selfHealProbeTimeout}
+	resp, err := client.Get(base + "/json/version")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return resp.StatusCode == http.StatusOK
 }
 
 // bestTargetFromInfos picks the page target that should become the session's
