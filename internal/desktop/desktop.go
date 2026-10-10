@@ -710,6 +710,15 @@ func resolveAttachPage(browser *rod.Browser, wsURL string, pages rod.Pages, logf
 			logf("warning: no live, user-facing page target to attach\n")
 			return nil
 		}
+		// Only replace a tab while the browser node itself still answers. When the
+		// laptop sleeps or is locked, every page call times out and recreating
+		// would add a fresh tab per request - measured live on 2026-10-10: 105
+		// creates and 103 failed binds inside one 4h sleep window. Waiting is the
+		// right move there; the next awake request recreates the tab.
+		if _, verr := browser.Timeout(selfHealProbeTimeout).Version(); verr != nil {
+			logf("warning: browser node not answering (%v); deferring page recreation until the machine is available again\n", verr)
+			return nil
+		}
 		logf("warning: no live tab for %q; recreating it\n", best.URL)
 		page, rerr := recreateTargetTab(browser, wsURL, best, logf)
 		if rerr != nil {
@@ -830,6 +839,11 @@ func recreateUnresponsivePage(browser *rod.Browser, wsURL string, logf func(stri
 	dead, err := pickSelfHealTarget(infos)
 	if err != nil {
 		return nil, err
+	}
+	// Same sleep guard as the main path: never create tabs against a browser
+	// node that has stopped answering (see resolveAttachPage).
+	if _, verr := browser.Timeout(selfHealProbeTimeout).Version(); verr != nil {
+		return nil, fmt.Errorf("desktop: browser node not answering (%w); deferring recreation", verr)
 	}
 	return recreateTargetTab(browser, wsURL, dead, logf)
 }
