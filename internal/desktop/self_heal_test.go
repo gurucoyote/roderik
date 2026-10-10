@@ -120,6 +120,66 @@ func TestIsTransientPageError(t *testing.T) {
 	}
 }
 
+func TestRankAttachCandidatesDropsScaffoldAndSortsRealTabsFirst(t *testing.T) {
+	t.Setenv("RODERIK_DESKTOP_START_URL", "https://example.com/roderik-sync")
+	infos := []*proto.TargetTargetInfo{
+		scaffoldInfo("scaffold", "https://example.com/roderik-sync", "Roderik Sync", true),
+		scaffoldInfo("blank", "about:blank", "", false),
+		scaffoldInfo("chat", "https://www.facebook.com/messages/e2ee/t/1/", "Messenger", true),
+		nil,
+	}
+	got := rankAttachCandidates(infos)
+	if len(got) != 1 {
+		t.Fatalf("expected only the real tab to survive, got %d: %+v", len(got), got)
+	}
+	if got[0].TargetID != "chat" {
+		t.Fatalf("expected the real tab first, got %q", got[0].TargetID)
+	}
+}
+
+func TestSameTabURL(t *testing.T) {
+	if !sameTabURL("https://x.test/a/", "https://x.test/a") {
+		t.Error("trailing slash should not matter")
+	}
+	if sameTabURL("", "") {
+		t.Error("two empty URLs are not the same tab")
+	}
+	if sameTabURL("https://x.test/a", "https://x.test/b") {
+		t.Error("different URLs must not match")
+	}
+}
+
+func TestFindFreshDuplicateIgnoresOriginalAndOtherURLs(t *testing.T) {
+	const payload = `[
+		{"id":"dead","type":"page","title":"Messenger","url":"https://www.facebook.com/messages/e2ee/t/1/"},
+		{"id":"fresh","type":"page","title":"Messenger","url":"https://www.facebook.com/messages/e2ee/t/1/"},
+		{"id":"other","type":"page","title":"Andere","url":"https://example.org/"}
+	]`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(payload))
+	}))
+	defer srv.Close()
+
+	wsURL := "ws://" + srv.Listener.Addr().String() + "/devtools/browser/abc"
+	original := &proto.TargetTargetInfo{TargetID: "dead", URL: "https://www.facebook.com/messages/e2ee/t/1/"}
+	if got := findFreshDuplicate(wsURL, original); got != "fresh" {
+		t.Fatalf("findFreshDuplicate = %q, want fresh", got)
+	}
+
+	// Only the original itself present: no duplicate to adopt (prevents the
+	// duplicate multiplication that hit us live on 2026-10-10).
+	const soloPayload = `[{"id":"dead","type":"page","title":"Messenger","url":"https://www.facebook.com/messages/e2ee/t/1/"}]`
+	solo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(soloPayload))
+	}))
+	defer solo.Close()
+	if got := findFreshDuplicate("ws://"+solo.Listener.Addr().String()+"/devtools/browser/abc", original); got != "" {
+		t.Fatalf("findFreshDuplicate = %q, want empty", got)
+	}
+}
+
 type testErr struct{ msg string }
 
 func (e *testErr) Error() string { return e.msg }

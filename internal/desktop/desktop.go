@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -501,30 +502,25 @@ func attachViaWebSocket(logf func(string, ...interface{}), wsURL, hostUsed strin
 	}
 
 	browser = browser.Timeout(30 * time.Second)
-	pages, err := browser.Pages()
-	if err != nil {
-		return AttachResult{}, fmt.Errorf("failed to list Chrome pages: %w", err)
-	}
-	logf("attached to Chrome DevTools: host=%s ws=%s pages=%d\n", hostUsed, wsURL, len(pages))
-
-	var page *rod.Page
-	if best, err := pickBestTargetPage(browser); err == nil && best != nil {
-		page = best.Context(context.Background())
-	} else if len(pages) == 0 {
-		// Avoid creating blank tabs/windows during attach; let caller retry/retarget.
-		logf("warning: attached browser has no pages yet\n")
+	// rod's Pages() attaches to every target, so ONE dead sibling tab makes the
+	// whole listing hang (verified live 2026-10-10: a dead duplicate Messenger tab
+	// turned every request into "failed to list Chrome pages" until a human
+	// removed it). Treat the CDP listing as best effort; the page itself is
+	// picked from the DevTools HTTP listing, which keeps working while a page or
+	// even the CDP session is wedged.
+	pages, listErr := browser.Pages()
+	if listErr != nil {
+		logf("warning: CDP page listing failed (%v); using DevTools HTTP listing\n", listErr)
 	} else {
-		page = pages[0].Context(context.Background())
+		logf("attached to Chrome DevTools: host=%s ws=%s pages=%d\n", hostUsed, wsURL, len(pages))
 	}
 
 	// A long-lived page can stop answering CDP while the browser node stays
-	// healthy: the target is still listed, but every page-level call runs into a
-	// timeout (verified live 2026-10-09 on the Messenger E2EE chat after ~12h of
-	// tab life). Detect that on attach and replace the dead tab instead of
-	// failing every request until a human intervenes.
-	if healed := healUnresponsivePage(browser, wsURL, page, logf); healed != nil {
-		page = healed
-	}
+	// healthy (dead band on the Messenger E2EE chat, first seen 2026-10-09), and
+	// Chrome's tab restore after a laptop sleep can leave dead duplicate tabs
+	// behind. resolveAttachPage binds to a *live* tab, never adds a duplicate and
+	// clears dead siblings of the chosen URL.
+	page := resolveAttachPage(browser, wsURL, pages, logf)
 	if page != nil {
 		if _, err := page.Activate(); err != nil {
 			logf("warning: failed to activate page: %v\n", err)
@@ -664,44 +660,169 @@ func isTransientPageError(err error) bool {
 	return false
 }
 
-// healUnresponsivePage returns a working page. When page looks alive (or fails
-// for a non-transient reason) it is returned unchanged. When it is
-// transiently unresponsive, the dead tab is replaced by a fresh tab with the
-// same URL and the new page is returned. On failure the original page is
-// returned so the caller keeps its previous behaviour.
-func healUnresponsivePage(browser *rod.Browser, wsURL string, page *rod.Page, logf func(string, ...interface{})) *rod.Page {
+// resolveAttachPage picks the page this attach binds to.
+//
+// Rationale (2026-10-10, after two live stale-tab incidents on the user's
+// desktop Chrome):
+//   - rod's Browser.Pages() attaches to *every* target, so one dead sibling tab
+//     makes the whole listing hang. The DevTools HTTP listing keeps answering in
+//     exactly that state, so it is the primary source of truth here.
+//   - Chrome's tab restore after a laptop sleep can leave dead duplicates of the
+//     same URL behind. The session must bind to a live tab, never to a dead one,
+//     and must never add another duplicate.
+//   - Liveness is decided by a page-level probe: the browser node answers
+//     instantly while the page's own DevTools agent has stopped answering.
+//
+// It returns nil when no live, user-facing target can be produced, so the caller
+// keeps its "no page yet" handling instead of hanging on a dead target.
+func resolveAttachPage(browser *rod.Browser, wsURL string, pages rod.Pages, logf func(string, ...interface{})) *rod.Page {
+	infos, err := listTargetsViaHTTP(wsURL)
+	if err != nil || len(infos) == 0 {
+		if err != nil {
+			logf("warning: HTTP target listing failed (%v); falling back to CDP listing\n", err)
+		}
+		return legacyAttachPage(browser, wsURL, pages, logf)
+	}
+
+	fast := browser.Timeout(selfHealProbeTimeout)
+	var chosen *proto.TargetTargetInfo
+	var dead []*proto.TargetTargetInfo
+	for _, info := range rankAttachCandidates(infos) {
+		probe, aerr := fast.PageFromTarget(info.TargetID)
+		if aerr != nil {
+			logf("warning: target %s (%s) not attachable: %v\n", info.TargetID, info.URL, aerr)
+			dead = append(dead, info)
+			continue
+		}
+		lerr := probePageAlive(probe, selfHealProbeTimeout)
+		if lerr != nil {
+			logf("warning: target %s (%s) did not answer probe: %v\n", info.TargetID, info.URL, lerr)
+			dead = append(dead, info)
+			continue
+		}
+		chosen = info
+		break
+	}
+
+	if chosen == nil {
+		best := bestTargetFromInfos(infos)
+		if best == nil || !isUserFacingURL(best.URL) || IsScaffoldTargetURL(best.URL) {
+			logf("warning: no live, user-facing page target to attach\n")
+			return nil
+		}
+		logf("warning: no live tab for %q; recreating it\n", best.URL)
+		page, rerr := recreateTargetTab(browser, wsURL, best, logf)
+		if rerr != nil {
+			logf("warning: page self-heal failed: %v\n", rerr)
+			return nil
+		}
+		pruneDeadSiblings(browser, best, dead, logf)
+		return page
+	}
+
+	page, berr := browser.PageFromTarget(chosen.TargetID)
+	if berr != nil {
+		logf("warning: failed to bind live page %s: %v\n", chosen.TargetID, berr)
+		return nil
+	}
+	pruneDeadSiblings(browser, chosen, dead, logf)
+	return page.Context(context.Background())
+}
+
+// rankAttachCandidates orders the targets the session should try: real
+// user-facing tabs first (highest score first), scaffold and non-user pages
+// dropped entirely. Pure, so the ordering is testable without a browser.
+func rankAttachCandidates(infos []*proto.TargetTargetInfo) []*proto.TargetTargetInfo {
+	out := make([]*proto.TargetTargetInfo, 0, len(infos))
+	for _, info := range infos {
+		if info == nil || string(info.TargetID) == "" {
+			continue
+		}
+		if !isUserFacingURL(info.URL) || IsScaffoldTargetURL(info.URL) {
+			continue
+		}
+		out = append(out, info)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return scoreTargetInfo(out[i]) > scoreTargetInfo(out[j])
+	})
+	return out
+}
+
+// NOTE: the probe session must NOT be detached afterwards. rod caches pages per
+// target (Browser.PageFromTarget -> loadCachedPage) and Browser.Timeout shares
+// that cache, so detaching the probe made the page this function returns
+// unusable - every later page call failed with "context canceled" (observed live
+// 2026-10-10). Reusing the cached page also keeps the session from opening a
+// second attached session on the same target.
+
+// sameTabURL reports whether two targets serve the same page, so the
+// duplicate-pruning never closes a tab that merely looks similar.
+func sameTabURL(a, b string) bool {
+	na, nb := normalizeTargetURL(a), normalizeTargetURL(b)
+	return na != "" && na == nb
+}
+
+// pruneDeadSiblings closes dead duplicates of the chosen tab: targets that
+// failed the liveness probe and serve exactly the chosen URL. Targets with a
+// different URL are left alone, and candidates that were never probed (because
+// a live tab was found first) are not in dead at all - so a live tab is safe.
+func pruneDeadSiblings(browser *rod.Browser, chosen *proto.TargetTargetInfo, dead []*proto.TargetTargetInfo, logf func(string, ...interface{})) {
+	if chosen == nil {
+		return
+	}
+	for _, info := range dead {
+		if info == nil || string(info.TargetID) == string(chosen.TargetID) {
+			continue
+		}
+		if !sameTabURL(info.URL, chosen.URL) {
+			continue
+		}
+		if _, err := (proto.TargetCloseTarget{TargetID: info.TargetID}).Call(browser); err != nil {
+			logf("self-heal: warning: close dead duplicate %s: %v\n", info.TargetID, err)
+			continue
+		}
+		logf("self-heal: closed dead duplicate tab %s (%s)\n", info.TargetID, info.URL)
+	}
+}
+
+// legacyAttachPage is the pre-2026-10-10 page pick. It is only used when the
+// DevTools HTTP listing is unavailable, and keeps the old scaffold-aware
+// best-effort behaviour plus a single self-heal attempt.
+func legacyAttachPage(browser *rod.Browser, wsURL string, pages rod.Pages, logf func(string, ...interface{})) *rod.Page {
+	var page *rod.Page
+	if best, err := pickBestTargetPage(browser); err == nil && best != nil {
+		page = best.Context(context.Background())
+	} else if len(pages) == 0 {
+		// Avoid creating blank tabs/windows during attach; let caller retry/retarget.
+		logf("warning: attached browser has no pages yet\n")
+		return nil
+	} else {
+		page = pages[0].Context(context.Background())
+	}
 	if page == nil {
 		return nil
 	}
-	perr := probePageAlive(page, selfHealProbeTimeout)
-	if perr == nil || !isTransientPageError(perr) {
-		return page
+	if perr := probePageAlive(page, selfHealProbeTimeout); perr != nil && isTransientPageError(perr) {
+		logf("warning: page %s did not answer probe (%v); recreating tab\n", page.TargetID, perr)
+		healed, herr := recreateUnresponsivePage(browser, wsURL, logf)
+		if herr != nil {
+			logf("warning: page self-heal failed: %v\n", herr)
+			return page
+		}
+		return healed
 	}
-	logf("warning: page %s did not answer probe (%v); attempting self-heal\n", page.TargetID, perr)
-	healed, herr := recreateUnresponsivePage(browser, wsURL, logf)
-	if herr != nil {
-		logf("warning: page self-heal failed: %v\n", herr)
-		return page
-	}
-	return healed
+	return page
 }
 
 // selfHealProbeTimeout bounds the liveness probe so a dead page is detected
 // quickly instead of waiting for the full 30s browser timeout on every call.
 const selfHealProbeTimeout = 4 * time.Second
 
-// recreateUnresponsivePage is the programmatic form of the manual "stale tab"
-// fix. It lists the browser's page targets over the DevTools HTTP endpoint -
-// which keeps working while the dead page's own DevTools agent does not - then
-// creates a fresh tab for the best user-facing URL and closes the dead target.
-//
-// It refuses to touch the daemon's own scaffold page or any non-user page, so a
-// self-heal can never turn the scaffold window into a user tab or navigate the
-// user somewhere unexpected.
+// recreateUnresponsivePage replaces the best user-facing tab with a fresh one.
+// It is the CDP-fallback entry point; the normal path goes through
+// recreateTargetTab directly.
 func recreateUnresponsivePage(browser *rod.Browser, wsURL string, logf func(string, ...interface{})) (*rod.Page, error) {
-	if browser == nil {
-		return nil, errors.New("desktop: no browser for page self-heal")
-	}
 	infos, err := listTargetsViaHTTP(wsURL)
 	if err != nil {
 		return nil, fmt.Errorf("desktop: list targets for self-heal: %w", err)
@@ -710,12 +831,39 @@ func recreateUnresponsivePage(browser *rod.Browser, wsURL string, logf func(stri
 	if err != nil {
 		return nil, err
 	}
-	logf("self-heal: recreating unresponsive tab %s (%s)\n", dead.TargetID, dead.URL)
-	res, err := proto.TargetCreateTarget{URL: dead.URL}.Call(browser)
-	if err != nil {
-		return nil, fmt.Errorf("desktop: create replacement tab: %w", err)
+	return recreateTargetTab(browser, wsURL, dead, logf)
+}
+
+// recreateTargetTab opens a fresh tab for target's URL and closes target.
+//
+// Chrome can execute createTarget and still lose the reply (verified live
+// 2026-10-10: four tabs appeared for one request burst). A failed call is
+// therefore NOT read as "no tab was created": the target list is re-read over
+// HTTP and a freshly created tab is adopted. Refusing to recreate the daemon's
+// own scaffold page or any non-user page is what keeps this from navigating the
+// user somewhere unexpected.
+func recreateTargetTab(browser *rod.Browser, wsURL string, target *proto.TargetTargetInfo, logf func(string, ...interface{})) (*rod.Page, error) {
+	if target == nil || strings.TrimSpace(target.URL) == "" {
+		return nil, errors.New("desktop: no target URL to recreate")
 	}
-	page, err := browser.PageFromTarget(res.TargetID)
+	if !isUserFacingURL(target.URL) || IsScaffoldTargetURL(target.URL) {
+		return nil, fmt.Errorf("desktop: refusing to recreate non-user page %q", target.URL)
+	}
+
+	created := ""
+	if res, err := (proto.TargetCreateTarget{URL: target.URL}).Call(browser); err == nil && res != nil {
+		created = string(res.TargetID)
+	} else if err != nil {
+		logf("self-heal: create tab reported %v; checking whether it was created anyway\n", err)
+	}
+	if created == "" {
+		created = findFreshDuplicate(wsURL, target)
+	}
+	if created == "" {
+		return nil, fmt.Errorf("desktop: replacement tab for %q did not appear", target.URL)
+	}
+
+	page, err := browser.PageFromTarget(proto.TargetTargetID(created))
 	if err != nil {
 		return nil, fmt.Errorf("desktop: attach replacement tab: %w", err)
 	}
@@ -725,11 +873,32 @@ func recreateUnresponsivePage(browser *rod.Browser, wsURL string, logf func(stri
 	if err := (proto.PageBringToFront{}).Call(page); err != nil {
 		logf("self-heal: warning: bring replacement tab to front: %v\n", err)
 	}
-	if _, err := (proto.TargetCloseTarget{TargetID: dead.TargetID}).Call(browser); err != nil {
-		logf("self-heal: warning: close dead tab %s: %v\n", dead.TargetID, err)
+	if string(target.TargetID) != "" && string(target.TargetID) != created {
+		if _, err := (proto.TargetCloseTarget{TargetID: target.TargetID}).Call(browser); err != nil {
+			logf("self-heal: warning: close dead tab %s: %v\n", target.TargetID, err)
+		}
 	}
-	logf("self-heal: replaced tab -> %s\n", res.TargetID)
+	logf("self-heal: replaced tab %s -> %s\n", target.TargetID, created)
 	return page, nil
+}
+
+// findFreshDuplicate looks for a tab that is not the original target and serves
+// the same URL - i.e. a tab Chrome created even though it never answered
+// createTarget. Without this check the old self-heal kept adding duplicates.
+func findFreshDuplicate(wsURL string, original *proto.TargetTargetInfo) string {
+	infos, err := listTargetsViaHTTP(wsURL)
+	if err != nil {
+		return ""
+	}
+	for _, info := range infos {
+		if info == nil || string(info.TargetID) == string(original.TargetID) {
+			continue
+		}
+		if sameTabURL(info.URL, original.URL) {
+			return string(info.TargetID)
+		}
+	}
+	return ""
 }
 
 // pickSelfHealTarget chooses which target the self-heal should replace: the
