@@ -94,9 +94,9 @@ der Anfrage, der Commit nennt die Änderung.
 
 ## Sprache
 
-- Code und Doku sind englisch, soweit es geht: Bezeichner, Funktionsnamen,
-  Schalter, Fehlermeldungen und alles, was das Programm auf stdout und stderr
-  ausgibt, ebenso README, Kommentare und Commit-fähige Doku.
-- Design- und Notizdateien dürfen gemischt sein, dort steht die Sprache im
-  Dienst des Inhalts.
+- Diese Regel gilt für CODE: Bezeichner, Funktionsnamen, Schalter,
+  Fehlermeldungen, alles was das Programm auf stdout und stderr ausgibt, und
+  Code-Kommentare sind englisch.
+- INHALTE bleiben in ihrer Sprache, in der Regel Deutsch: Storys, Kanon,
+  Coaching-Material, Bazaarat-Texte, Notizen, Design- und Plandokumente.
 - Commit-Nachrichten dürfen deutsch bleiben.
