@@ -467,15 +467,13 @@ func ensurePageNetworkEvents(session *Session, page *rod.Page) error {
 	go page.EachEvent(func(e *proto.DOMChildNodeRemoved) {
 		handleDOMMutationInvalidation(session)
 	})()
-	go page.EachEvent(func(e *proto.DOMCharacterDataModified) {
-		handleDOMMutationInvalidation(session)
-	})()
-	go page.EachEvent(func(e *proto.DOMAttributeModified) {
-		handleDOMMutationInvalidation(session)
-	})()
-	go page.EachEvent(func(e *proto.DOMAttributeRemoved) {
-		handleDOMMutationInvalidation(session)
-	})()
+	// Attribut- und Textaenderungen setzen die Refs NICHT zurueck: sie aendern weder
+	// die Identitaet des Knotens (der Ref zeigt auf eine backendNodeId) noch seine
+	// Position - die wird beim Klick frisch ueber DOM.getBoxModel geholt. Auf
+	// Live-Seiten (Messenger: Zeitstempel, aria-labels, Zaehler) feuern diese Events
+	// im Sekundentakt; mit Invalidation war jeder Snapshot sofort wertlos
+	// ("refs are invalid" direkt nach `snapshot -i`). Strukturelle Aenderungen
+	// (Dokument, Knoten eingefuegt/entfernt) invalidieren weiterhin.
 
 	return nil
 }
