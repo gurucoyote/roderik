@@ -91,3 +91,12 @@ der Anfrage, der Commit nennt die Änderung.
 - Per voice bubble: install a hook on `HTMLMediaElement.prototype.play` that records `this.src` and sets `this.muted = true`; `scrollIntoView({block:"center"})` on the bubble; read the play button's `getBoundingClientRect()`; `mouse_click(x, y)` (a JS `.click()` does not start playback); take the first unseen `blob:` URL from the play log; `fetch()` it in the page and save it through an `<a download>` anchor named `<tag>_<hhmm>_<sender>_<duration>_<messageId>.ogg`.
 - Verify each file: `OggS` magic plus `ffprobe` duration within ~2 s of the duration shown in the bubble. Identical sizes across different clips mean a stale blob URL was saved.
 - Work in batches of ~12 clips per macro call (macro timeout 240 s) and keep progress in the page; reset the progress markers before re-running, because page state survives a daemon restart.
+
+## Sprache
+
+- Code und Doku sind englisch, soweit es geht: Bezeichner, Funktionsnamen,
+  Schalter, Fehlermeldungen und alles, was das Programm auf stdout und stderr
+  ausgibt, ebenso README, Kommentare und Commit-fähige Doku.
+- Design- und Notizdateien dürfen gemischt sein, dort steht die Sprache im
+  Dienst des Inhalts.
+- Commit-Nachrichten dürfen deutsch bleiben.
