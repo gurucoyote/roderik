@@ -152,7 +152,7 @@ func TestRunGlobalsExist(t *testing.T) {
 	r := NewRunner(session, cfg)
 
 	// All globals must exist as functions
-	for _, name := range []string{"open", "settle", "fill_form_cdp", "evaluate", "snapshot", "wait", "sleep", "log", "macro", "load_template", "click", "press", "type", "fill", "mouse_click", "mouse_move", "scroll_into_view", "get", "analyze_form", "detect_changes", "find_best", "act", "content", "capture_markdown", "network_list", "network_save", "network_idle", "network_set_logging", "screenshot", "retry", "assert", "dialog_auto", "dialog_list", "dialog_respond", "console_enable", "console_list", "now", "pages", "use", "close_tab", "bring_to_front", "capture_pdf", "cleanup", "allow_downloads"} {
+	for _, name := range []string{"open", "settle", "fill_form_cdp", "evaluate", "snapshot", "wait", "sleep", "log", "macro", "load_template", "click", "press", "type", "fill", "mouse_click", "mouse_move", "scroll_into_view", "get", "analyze_form", "detect_changes", "find_best", "act", "content", "capture_markdown", "network_list", "network_save", "network_idle", "network_set_logging", "screenshot", "retry", "wait_until", "assert", "dialog_auto", "dialog_list", "dialog_respond", "console_enable", "console_list", "now", "pages", "use", "close_tab", "bring_to_front", "capture_pdf", "cleanup", "allow_downloads"} {
 		v, err := r.vm.RunString("typeof " + name)
 		if err != nil {
 			t.Errorf("checking %s: %v", name, err)
@@ -536,5 +536,66 @@ func TestOptsWithMissingFieldDoesNotPanic(t *testing.T) {
 			}()
 			_, _ = r.Run(code)
 		}()
+	}
+}
+
+// wait_until replaces fixed sleep loops: it polls a predicate until it returns
+// a truthy value, so a macro finishes as soon as the page is ready instead of
+// after a guessed delay.
+func TestRunWaitUntilGlobal(t *testing.T) {
+	session := &daemon.Session{}
+	cfg := daemon.Config{}
+	r := NewRunner(session, cfg)
+
+	// Truthy value arrives on the third poll; the value is returned.
+	start := time.Now()
+	result, err := r.Run(`
+		var n = 0;
+		var v = wait_until(function() {
+			n++;
+			return n >= 3 ? {ready: true, polls: n} : false;
+		}, {timeout: 2000, interval: 10});
+		({ready: v.ready, polls: v.polls});
+	`)
+	if err != nil {
+		t.Fatalf("wait_until should succeed: %v", err)
+	}
+	if result["polls"] != int64(3) {
+		t.Errorf("expected 3 polls, got %v", result["polls"])
+	}
+	if result["ready"] != true {
+		t.Errorf("expected ready=true, got %v", result["ready"])
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Errorf("wait_until returned late: %v", elapsed)
+	}
+
+	// Never truthy: it must fail instead of returning quietly.
+	if _, err := r.Run(`wait_until(function(){ return false; }, {timeout: 60, interval: 10}); 1;`); err == nil {
+		t.Fatal("wait_until should error when the condition never becomes true")
+	}
+
+	// A throwing predicate is retried, not fatal: "element not there yet" is
+	// the normal case a macro waits for.
+	if _, err := r.Run(`
+		var m = 0;
+		wait_until(function() {
+			m++;
+			if (m < 3) { throw new Error("not yet"); }
+			return true;
+		}, {timeout: 2000, interval: 10});
+		({ok: true});
+	`); err != nil {
+		t.Fatalf("wait_until should survive throwing predicates: %v", err)
+	}
+
+	// Defaults must not need an options object.
+	if _, err := r.Run(`wait_until(function(){ return true; }); 1;`); err != nil {
+		t.Fatalf("wait_until without options should work: %v", err)
+	}
+
+	// First argument must be a function.
+	if _, err := r.Run(`wait_until(42);`); err == nil {
+		t.Fatal("wait_until should reject a non-function predicate")
 	}
 }

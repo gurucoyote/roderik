@@ -136,6 +136,7 @@ Das Mapping ist 1:1 und automatisch via Registry-Reflection.
 |-------------|----------|
 | `macro(code)` | Makro aus Makro aufrufen (geschachtelt) |
 | `retry(fn, attempts?, delay?)` | Funktion N mal wiederholen |
+| `wait_until(fn, {timeout?, interval?, label?})` | Warten bis fn truthy liefert; ersetzt feste sleep-Schleifen (default 10s, 200ms) |
 | `assert(condition, message)` | Assertion (wirft Error bei false) |
 
 ## Beispiel: bahn.de-Verbindungssuche als Makro

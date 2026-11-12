@@ -644,6 +644,74 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 		panic(vm.NewGoError(fmt.Errorf("retry: all %d attempts failed: %w", attempts, lastErr)))
 	})
 
+	// wait_until(fn, opts?) → polls fn until it returns a truthy value or the
+	// timeout expires. Replaces the fixed sleep loops macros otherwise need
+	// after a click or a form submit: the macro continues as soon as the page
+	// is ready. A throwing predicate counts as "not ready yet", except for the
+	// macro timeout, which ends the run immediately.
+	vm.Set("wait_until", func(call goja.FunctionCall) goja.Value {
+		fn, ok := goja.AssertFunction(call.Argument(0))
+		if !ok {
+			panic(vm.NewGoError(fmt.Errorf("wait_until: first argument must be a function")))
+		}
+		timeout := int64(10000)
+		interval := int64(200)
+		label := ""
+		if arg := call.Argument(1); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+			opts := arg.ToObject(vm)
+			if v := opts.Get("timeout"); v != nil && !goja.IsUndefined(v) {
+				timeout = v.ToInteger()
+			}
+			if v := opts.Get("interval"); v != nil && !goja.IsUndefined(v) {
+				interval = v.ToInteger()
+			}
+			if v := opts.Get("label"); v != nil && !goja.IsUndefined(v) {
+				label = v.String()
+			}
+		}
+		if timeout < 0 {
+			timeout = 0
+		}
+		if interval < 1 {
+			interval = 1
+		}
+		name := "wait_until"
+		if label != "" {
+			name = fmt.Sprintf("wait_until(%s)", label)
+		}
+		duration := time.Duration(timeout) * time.Millisecond
+		deadline := time.Now().Add(duration)
+		polls := 0
+		var lastErr error
+		for {
+			polls++
+			val, err := fn(goja.Undefined())
+			switch {
+			case err != nil:
+				if _, interrupted := err.(*goja.InterruptedError); interrupted {
+					panic(err)
+				}
+				lastErr = err
+			case val != nil && !goja.IsUndefined(val) && !goja.IsNull(val) && val.ToBoolean():
+				return val
+			}
+			remaining := time.Until(deadline)
+			if remaining <= 0 {
+				break
+			}
+			// The run's own deadline wins over this wait.
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				panic(vm.NewGoError(fmt.Errorf("%s: %w", name, ctxErr)))
+			}
+			pause := time.Duration(interval) * time.Millisecond
+			if pause > remaining {
+				pause = remaining
+			}
+			time.Sleep(pause)
+		}
+		panic(vm.NewGoError(fmt.Errorf("%s: condition not met within %s after %d polls (last error: %v)", name, duration, polls, lastErr)))
+	})
+
 	// dialog_auto(mode?, opts?) → dispatch "dialog-auto"
 	vm.Set("dialog_auto", func(call goja.FunctionCall) goja.Value {
 		params := map[string]any{}
