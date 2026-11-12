@@ -570,9 +570,17 @@ func TestRunWaitUntilGlobal(t *testing.T) {
 		t.Errorf("wait_until returned late: %v", elapsed)
 	}
 
-	// Never truthy: it must fail instead of returning quietly.
-	if _, err := r.Run(`wait_until(function(){ return false; }, {timeout: 60, interval: 10}); 1;`); err == nil {
+	// Never truthy: it must fail instead of returning quietly, and the message
+	// must name what was awaited without noise like "last error: <nil>".
+	_, err = r.Run(`wait_until(function(){ return false; }, {timeout: 60, interval: 10, label: "panel"}); 1;`)
+	if err == nil {
 		t.Fatal("wait_until should error when the condition never becomes true")
+	}
+	if !strings.Contains(err.Error(), "wait_until(panel)") {
+		t.Errorf("error should name the label, got: %v", err)
+	}
+	if strings.Contains(err.Error(), "<nil>") {
+		t.Errorf("error should not mention a nil last error, got: %v", err)
 	}
 
 	// A throwing predicate is retried, not fatal: "element not there yet" is

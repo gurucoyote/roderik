@@ -3,6 +3,7 @@ package macro
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -709,7 +710,11 @@ func (r *Runner) registerGlobals(ctx context.Context) {
 			}
 			time.Sleep(pause)
 		}
-		panic(vm.NewGoError(fmt.Errorf("%s: condition not met within %s after %d polls (last error: %v)", name, duration, polls, lastErr)))
+		msg := fmt.Sprintf("%s: condition not met within %s after %d polls", name, duration, polls)
+		if lastErr != nil {
+			msg = fmt.Sprintf("%s, last error: %v", msg, lastErr)
+		}
+		panic(vm.NewGoError(errors.New(msg)))
 	})
 
 	// dialog_auto(mode?, opts?) → dispatch "dialog-auto"
