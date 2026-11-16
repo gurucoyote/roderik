@@ -6,8 +6,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
+	"roderik/internal/browserdriver"
 )
 
 // Result describes the outcome of a capture operation.
@@ -67,7 +67,7 @@ type PDFOptions struct {
 }
 
 // CaptureScreenshot produces a screenshot using the provided options and returns raw bytes plus mime type.
-func CaptureScreenshot(page *rod.Page, opts ScreenshotOptions) (*Result, error) {
+func CaptureScreenshot(page *browserdriver.Page, opts ScreenshotOptions) (*Result, error) {
 	if page == nil {
 		return nil, errors.New("capture screenshot: page is nil")
 	}
@@ -110,7 +110,7 @@ func CaptureScreenshot(page *rod.Page, opts ScreenshotOptions) (*Result, error) 
 			return nil, fmt.Errorf("capture screenshot: element: %w", err)
 		}
 	case opts.Scroll:
-		scrollOpts := &rod.ScrollScreenshotOptions{
+		scrollOpts := &browserdriver.ScrollScreenshotOptions{
 			Format: protoFormat,
 		}
 		if opts.Quality != nil {
@@ -147,7 +147,7 @@ func CaptureScreenshot(page *rod.Page, opts ScreenshotOptions) (*Result, error) 
 }
 
 // CapturePDF renders the current page into a PDF using supplied options.
-func CapturePDF(page *rod.Page, opts PDFOptions) (*Result, error) {
+func CapturePDF(page *browserdriver.Page, opts PDFOptions) (*Result, error) {
 	if page == nil {
 		return nil, errors.New("capture pdf: page is nil")
 	}

@@ -3,7 +3,7 @@ package snapshot
 import (
 	"fmt"
 
-	"github.com/go-rod/rod"
+	"roderik/internal/browserdriver"
 )
 
 type probeResult struct {
@@ -11,7 +11,7 @@ type probeResult struct {
 	Name     string `json:"name"`
 }
 
-func ProbeCursorSelectors(page *rod.Page) ([]ProbeItem, error) {
+func ProbeCursorSelectors(page *browserdriver.Page) ([]ProbeItem, error) {
 	if page == nil {
 		return nil, fmt.Errorf("probe: nil page")
 	}

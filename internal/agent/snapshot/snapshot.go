@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
+	"roderik/internal/browserdriver"
 )
 
 type Options struct {
@@ -53,7 +53,7 @@ func ParseOptions(raw json.RawMessage) (Options, error) {
 	return opts, nil
 }
 
-func Snapshot(page *rod.Page, opts Options) (Result, error) {
+func Snapshot(page *browserdriver.Page, opts Options) (Result, error) {
 	if page == nil {
 		return Result{}, fmt.Errorf("snapshot: nil page")
 	}
@@ -85,7 +85,7 @@ func Snapshot(page *rod.Page, opts Options) (Result, error) {
 	return result, nil
 }
 
-func queryAXTree(page *rod.Page, opts Options) (*proto.AccessibilityQueryAXTreeResult, error) {
+func queryAXTree(page *browserdriver.Page, opts Options) (*proto.AccessibilityQueryAXTreeResult, error) {
 	if opts.Selector != "" {
 		selectorStart := time.Now()
 		log.Printf("[SNAPSHOT] selector ax query start selector=%q", opts.Selector)
@@ -296,7 +296,7 @@ func BuildFromTree(tree *proto.AccessibilityQueryAXTreeResult, opts Options) Res
 	return Result{Text: strings.TrimRight(sb.String(), "\n"), Refs: refs}
 }
 
-func AppendFrameSnapshots(page *rod.Page, result Result, opts Options) Result {
+func AppendFrameSnapshots(page *browserdriver.Page, result Result, opts Options) Result {
 	if page == nil || opts.Selector != "" {
 		return result
 	}
@@ -371,7 +371,7 @@ func AppendFrameSnapshots(page *rod.Page, result Result, opts Options) Result {
 	return result
 }
 
-func AppendDOMTables(page *rod.Page, result Result) Result {
+func AppendDOMTables(page *browserdriver.Page, result Result) Result {
 	if page == nil {
 		return result
 	}
@@ -402,7 +402,7 @@ func AppendDOMTables(page *rod.Page, result Result) Result {
 	return result
 }
 
-func fetchDOMTables(page *rod.Page) ([]domTable, error) {
+func fetchDOMTables(page *browserdriver.Page) ([]domTable, error) {
 	const js = `() => {
 		const maxRows = 50;
 		const maxCols = 10;
@@ -506,7 +506,7 @@ func AppendProbes(result Result, probes []ProbeItem) Result {
 	return result
 }
 
-func ResolveRef(page *rod.Page, refs RefMap, id string) (*rod.Element, error) {
+func ResolveRef(page *browserdriver.Page, refs RefMap, id string) (*browserdriver.Element, error) {
 	ref, ok := refs[id]
 	if !ok {
 		return nil, fmt.Errorf("unknown ref %q (run snapshot to refresh refs)", id)
@@ -514,7 +514,7 @@ func ResolveRef(page *rod.Page, refs RefMap, id string) (*rod.Element, error) {
 	return Resolve(page, ref)
 }
 
-func Resolve(page *rod.Page, ref Ref) (*rod.Element, error) {
+func Resolve(page *browserdriver.Page, ref Ref) (*browserdriver.Element, error) {
 	if page == nil {
 		return nil, fmt.Errorf("resolve: nil page")
 	}
@@ -531,7 +531,7 @@ func Resolve(page *rod.Page, ref Ref) (*rod.Element, error) {
 	return nil, fmt.Errorf("resolve: ref has no backend node or selector")
 }
 
-func backendNodeIDForSelector(page *rod.Page, selector string) (proto.DOMBackendNodeID, error) {
+func backendNodeIDForSelector(page *browserdriver.Page, selector string) (proto.DOMBackendNodeID, error) {
 	doc, err := proto.DOMGetDocument{}.Call(page)
 	if err != nil {
 		return 0, fmt.Errorf("snapshot: get document: %w", err)

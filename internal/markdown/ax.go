@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
+	"roderik/internal/browserdriver"
 )
 
 // ConvertAXTree renders an accessibility subtree as Markdown.
-func ConvertAXTree(tree *proto.AccessibilityQueryAXTreeResult, page *rod.Page) string {
+func ConvertAXTree(tree *proto.AccessibilityQueryAXTreeResult, page *browserdriver.Page) string {
 	idMap := make(map[proto.AccessibilityAXNodeID]*proto.AccessibilityAXNode, len(tree.Nodes))
 	for _, node := range tree.Nodes {
 		idMap[node.NodeID] = node
