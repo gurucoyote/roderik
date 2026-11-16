@@ -1,44 +1,63 @@
 # Fortschritt: Browser-Treiber (Entkopplung, wand, Altlasten)
 
-Stand: 2026-11-16 20:02
+Stand: 2026-11-16 21:05
 
-## Abgeschlossen
+## Stufe 1 - abgeschlossen
 
-- [x] roderik-o7w Stufe 1.2 Import-Guard. Rot gesehen mit 21 Dateien, jetzt grün.
+- [x] roderik-o7w Import-Guard. Rot mit 21 Dateien gesehen, dann grün.
       proto und input sind ausgenommen: CDP-Konstanten, keine Treiberlogik.
-- [x] roderik-zn1 Stufe 1.3 Adapterpaket internal/browserdriver mit Typaliasen,
+- [x] roderik-zn1 Adapterpaket internal/browserdriver mit Typaliasen,
       Launch, Attach, LookPath, NewPage. Sechs Unit-Tests.
-- [x] roderik-2gt Stufe 1.4 Call-Sites umgestellt: browser, markdown, snapshot,
+- [x] roderik-2gt Call-Sites umgestellt: browser, markdown, snapshot,
       daemon (settle, console, dialog, network, daemon), desktop, cmd.
-      Launch und Attach kommen jetzt aus dem Adapter.
+      Launch und Attach kommen jetzt aus dem Adapter. Commit 5707307.
+- [x] roderik-6ja Smoke-Suite, sechs Pfade, scripts/browser-smoke.sh.
+- [x] roderik-0l8 Messung in docs/notes/2026-11-16-rod-kopplung.md.
 
-## Noch offen
+## Stufe 2 - teilweise abgeschlossen
 
-- [ ] roderik-0l8 Stufe 1.1 Messung festschreiben (startklar, klein)
-- [ ] roderik-6ja Stufe 1.5 Smoke-Suite (startklar)
-- [ ] roderik-xie Stufe 2.1 Import-Tausch auf wand (nach 6ja)
-- [ ] roderik-p8o, roderik-4qv, roderik-jw6, roderik-y55 (nach xie)
-- [ ] roderik-w00 Abnahme Stufe 2
-- [ ] roderik-4jy, roderik-5ad, roderik-5jm, roderik-zto Stufe 3
+- [x] roderik-xie Import-Tausch auf wand rc.4, Commit 37f191c. go-rod und
+      go-rod/stealth sind aus go.mod und go.sum verschwunden, lazyjson ersetzt
+      gson, x/sys steigt 0.27.0 auf 0.30.0 als Nebenwirkung.
+- [x] roderik-jw6 stealth als eigener Patch, Commit cd205ac. Anwendung über
+      EvalOnNewDocument statt der 187k-Zeichen-Nutzlast; Subtest prüft
+      navigator.webdriver und window.chrome.
+- [ ] roderik-p8o Device und Attach. Attach behält NoDefaultDevice; echter
+      Windows-Anhang hier nicht prüfbar, offen bis Test an Martins Rechner.
+- [ ] roderik-4qv Navigate erst nach Document-Commit. wand-Verhalten, im Smoke
+      indirekt gedeckt (Navigation, Klick, Netzwerk), aber nicht als eigener Fall.
+- [ ] roderik-y55 Fehler-Matching auf wand-Texte prüfen.
+- [ ] roderik-w00 Abnahme Stufe 2.
+
+## Stufe 3 - offen
+
+- [ ] roderik-4jy rebound messen
+- [ ] roderik-5ad rebound bauen
+- [ ] roderik-5jm JS-Helper
+- [ ] roderik-zto Pin-Politik
 
 ## Build-Status
 
 - `go build ./...` - PASS
 - `go vet ./...` - PASS
-- `go test ./...` - PASS, wenn TMPDIR kurz ist. `internal/agent/client` bindet
-  Unix-Sockets; unter dem langen Scratch-TMPDIR scheitert `bind` mit
-  "invalid argument", mit `TMPDIR=/tmp` grün.
-- Browser-Integrationstests laufen nur mit `RODERIK_RUN_BROWSER_TESTS=1`, in
-  diesem Lauf nicht gefahren.
+- `go test ./...` - PASS mit `TMPDIR=/tmp`; der lange Scratch-Pfad bricht den
+  Unix-Socket-Test in `internal/agent/client` ("bind: invalid argument").
+- `scripts/browser-smoke.sh` - 6/6 grün in 1,6 s gegen Chromium.
+- CLI-Kette am gebauten Binary - open example.com, snapshot (@e1 link),
+  click @e1, danach snapshot auf iana.org. Alles grün.
 
-## Befunde aus diesem Lauf
+## Befunde
 
-- rods Launcher panikt bei einem Flag-Namen mit "=". Der Adapter gibt deshalb
+- rods Launcher panikt bei Flag-Namen mit "=". Der Adapter gibt deshalb
   Name/Wert-Paare weiter; Regressionstest vorhanden.
+- Der Import-Guard verbietet go-rod auch im Testcode; deshalb sind alle
+  Testdateien mit umgestellt und go-rod ist wirklich aus dem Modul.
+- Der SSRF-Guard blockt file:// und 127.0.0.1. Lokale Proben laufen deshalb
+  über den httptest-Server im Test, nicht über die CLI.
 - Commit 5707307 trägt zusätzlich Desktop-Arbeit, die schon vor der Sitzung
   uncommittet war (desktop.go, probe_configured_port_test.go, tab_flood_test.go).
 
 ## Nächster Task
 
-roderik-6ja (Smoke-Suite), weil sie die Vorher-Nachher-Probe für den wand-Umzug
-ist und noch ohne wand laufen muss.
+roderik-y55 (Fehler-Matching), weil sie ohne Windows-Chrome prüfbar ist.
+Danach roderik-p8o an Martins Rechner.
