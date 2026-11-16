@@ -20,6 +20,7 @@ import (
 
 	"roderik/internal/agent/daemon"
 	"roderik/internal/agent/protocol"
+	"roderik/internal/drivererr"
 )
 
 const (
@@ -205,20 +206,7 @@ func shouldRetryFailedResponse(resp protocol.Response) bool {
 	if errText == "" {
 		return false
 	}
-	for _, marker := range []string{
-		"context deadline exceeded",
-		"target closed",
-		"websocket: close",
-		"connection reset",
-		"closed network connection",
-		"broken pipe",
-		"eof",
-	} {
-		if strings.Contains(errText, marker) {
-			return true
-		}
-	}
-	return false
+	return drivererr.IsTransientMessage(errText)
 }
 
 func isRetryableTransportError(err error) bool {
@@ -243,11 +231,7 @@ func isRetryableTransportError(err error) bool {
 		}
 	}
 	s := strings.ToLower(err.Error())
-	return strings.Contains(s, "broken pipe") ||
-		strings.Contains(s, "connection reset") ||
-		strings.Contains(s, "closed network connection") ||
-		strings.Contains(s, "context deadline exceeded") ||
-		strings.Contains(s, "wsarecv")
+	return drivererr.IsTransient(err) || strings.Contains(s, "wsarecv")
 }
 
 func sleepWithContext(ctx context.Context, d time.Duration) bool {

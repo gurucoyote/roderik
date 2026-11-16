@@ -17,6 +17,7 @@ import (
 	"roderik/internal/agent/protocol"
 	"roderik/internal/appdirs"
 	"roderik/internal/desktop"
+	"roderik/internal/drivererr"
 )
 
 type mcpRuntimeMode string
@@ -265,28 +266,14 @@ func (r *mcpDaemonRuntime) preflightDesktopRead(ctx context.Context, action stri
 }
 
 func isRetryableDesktopMCPError(err error) bool {
+	if drivererr.IsTransient(err) {
+		return true
+	}
 	if err == nil {
 		return false
 	}
-	msg := strings.ToLower(strings.TrimSpace(err.Error()))
-	if msg == "" {
-		return false
-	}
-	for _, marker := range []string{
-		"context deadline exceeded",
-		"target closed",
-		"websocket: close",
-		"connection reset",
-		"closed network connection",
-		"broken pipe",
-		"eof",
-		"no active page target available yet",
-	} {
-		if strings.Contains(msg, marker) {
-			return true
-		}
-	}
-	return false
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "no active page target available yet")
 }
 
 func isTransientDesktopSnapshot(payload map[string]any) bool {

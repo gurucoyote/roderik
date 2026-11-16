@@ -90,6 +90,14 @@ func TestIsDesktopTransientErrorPatterns(t *testing.T) {
 		{errMsg: "unexpected EOF", want: true},
 		{errMsg: "no active page target available yet", want: true},
 
+		// wand-era texts: a navigation that overtook the call, and a stale
+		// context id. Under go-rod these arrived as "context deadline
+		// exceeded"; wand reports them with its own typed errors.
+		{errMsg: "Inspected target navigated or closed", want: true},
+		{errMsg: "-32000 Execution context was destroyed.", want: true},
+		{errMsg: "cannot find context with specified id", want: true},
+		{errMsg: "evaluate: Inspected target navigated or closed", want: true},
+
 		// Non-transient patterns (must NOT match)
 		{errMsg: "element not found", want: false},
 		{errMsg: "target required", want: false},

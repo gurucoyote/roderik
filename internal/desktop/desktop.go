@@ -19,6 +19,7 @@ import (
 
 	"github.com/headlesslab/wand/lib/proto"
 	"roderik/internal/browserdriver"
+	"roderik/internal/drivererr"
 )
 
 const DefaultProfileDir = "Roderik"
@@ -767,28 +768,14 @@ func probePageAlive(page *browserdriver.Page, timeout time.Duration) error {
 // package, so the self-heal only fires on connection-level failures and never
 // on a genuine protocol error.
 func isTransientPageError(err error) bool {
+	if drivererr.IsTransient(err) {
+		return true
+	}
 	if err == nil {
 		return false
 	}
-	msg := strings.ToLower(strings.TrimSpace(err.Error()))
-	if msg == "" {
-		return false
-	}
-	for _, marker := range []string{
-		"context deadline exceeded",
-		"target closed",
-		"websocket: close",
-		"connection reset",
-		"closed network connection",
-		"broken pipe",
-		"eof",
-		"no active page target available yet",
-	} {
-		if strings.Contains(msg, marker) {
-			return true
-		}
-	}
-	return false
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "no active page target available yet")
 }
 
 // resolveAttachPage picks the page this attach binds to.

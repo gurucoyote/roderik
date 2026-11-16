@@ -35,6 +35,7 @@ import (
 	"roderik/internal/browserdriver"
 	"roderik/internal/buildinfo"
 	"roderik/internal/desktop"
+	"roderik/internal/drivererr"
 	"roderik/internal/markdown"
 )
 
@@ -3237,56 +3238,24 @@ func reboundDesktopPage(ctx context.Context, session *Session, cfg Config) (*bro
 }
 
 func isDesktopTransientError(err error) bool {
+	if drivererr.IsTransient(err) {
+		return true
+	}
 	if err == nil {
 		return false
 	}
-	msg := strings.ToLower(strings.TrimSpace(err.Error()))
-	if msg == "" {
-		return false
-	}
-	for _, marker := range []string{
-		"context deadline exceeded",
-		"target closed",
-		"websocket: close",
-		"connection reset",
-		"closed network connection",
-		"broken pipe",
-		"eof",
-		"no active page target available yet",
-	} {
-		if strings.Contains(msg, marker) {
-			return true
-		}
-	}
-	return false
+	// App-level state, not a driver error: the session has no page yet.
+	return strings.Contains(strings.ToLower(err.Error()), "no active page target available yet")
 }
 
 // isTransientErrorString is the string variant of isDesktopTransientError.
 // Used in dispatchRequestWithTrace where we have the error as a string from
 // the protocol response rather than as an error object.
 func isTransientErrorString(s string) bool {
-	if s == "" {
-		return false
+	if drivererr.IsTransientMessage(s) {
+		return true
 	}
-	msg := strings.ToLower(strings.TrimSpace(s))
-	if msg == "" {
-		return false
-	}
-	for _, marker := range []string{
-		"context deadline exceeded",
-		"target closed",
-		"websocket: close",
-		"connection reset",
-		"closed network connection",
-		"broken pipe",
-		"eof",
-		"no active page target available yet",
-	} {
-		if strings.Contains(msg, marker) {
-			return true
-		}
-	}
-	return false
+	return strings.Contains(strings.ToLower(s), "no active page target available yet")
 }
 
 func ensureBrowser(ctx context.Context, session *Session, cfg Config) (*browserdriver.Browser, error) {
