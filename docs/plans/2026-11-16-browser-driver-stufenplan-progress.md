@@ -27,10 +27,14 @@ Stand: 2026-11-16 21:05
       Windows-UA, webdriver false, visibilityState visible, press Tab trusted.
       Beleg: docs/notes/2026-11-16-desktop-attach-wand.md. Offen bleibt nur
       Maus-Klick und fill im Desktop-Modus als eigener Testfall.
-- [ ] roderik-4qv Navigate erst nach Document-Commit. wand-Verhalten, im Smoke
-      indirekt gedeckt (Navigation, Klick, Netzwerk), aber nicht als eigener Fall.
-- [ ] roderik-y55 Fehler-Matching auf wand-Texte prüfen.
-- [ ] roderik-w00 Abnahme Stufe 2.
+- [x] roderik-y55 Fehlerklassifikation in internal/drivererr, alter rod- und
+      neuer wand-Wortlaut, Commit f78c06d.
+- [x] roderik-4qv Navigate-Commit-Semantik, gemessen an Chrome 157: einfache
+      Navigation committet vor der Rückkehr, Redirect-Kette braucht den
+      Load-Wait weiter, Download-Ziel scheitert in rund 18 ms mit eigenem Fehler,
+      Timeout nennt jetzt URL und Dauer über browserdriver.Navigate.
+      Beleg: docs/notes/2026-11-16-navigate-semantik.md, Commit 3307181.
+- [ ] roderik-w00 Abnahme Stufe 2 an echten Playbooks.
 
 ## Stufe 3 - offen
 
@@ -65,5 +69,6 @@ Stand: 2026-11-16 21:05
 
 ## Nächster Task
 
-roderik-y55 (Fehler-Matching), weil sie ohne Windows-Chrome prüfbar ist.
-Danach roderik-4qv (Navigate-Commit) und roderik-w00 (Abnahme Stufe 2).
+roderik-w00: Abnahme Stufe 2 am echten Playbook (Messenger-Lesen, Snapshot,
+Klick auf einen harmlosen Link) mit dem wand-Binary auf einer eigenen Session.
+Dafür brauche ich Martins Ja, weil es seinen eingeloggten Tab benutzt.
