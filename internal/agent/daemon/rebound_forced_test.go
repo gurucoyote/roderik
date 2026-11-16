@@ -29,37 +29,23 @@ import (
 // attempt a few times and fails only when no attempt reaches the arm at all.
 //
 // Gate: RODERIK_RUN_BROWSER_TESTS=1.
-// forcedBrowser launches a browser whose profile survives Chromium's shutdown
-// for a moment: t.TempDir() removes too early and the cleanup fails with
-// "directory not empty", which looks like a product error and is not.
+// forcedBrowser launches a browser on a profile dir that outlives its shutdown
+// (see browserProfileDir) and hands back a fresh page on it.
 func forcedBrowser(t *testing.T) (*browserdriver.Browser, *browserdriver.Page) {
 	t.Helper()
 	bin, found := browserdriver.LookPath()
 	if !found {
 		t.Skip("no browser available")
 	}
-	profileDir, err := os.MkdirTemp("", "roderik-forced-")
-	if err != nil {
-		t.Fatalf("profile dir: %v", err)
-	}
 	browser, err := browserdriver.Launch(browserdriver.LaunchOptions{
 		Bin:         bin,
-		UserDataDir: profileDir,
+		UserDataDir: browserProfileDir(t),
 		Headless:    true,
 	})
 	if err != nil {
 		t.Fatalf("launch: %v", err)
 	}
-	t.Cleanup(func() {
-		_ = browser.Close()
-		for i := 0; i < 20; i++ {
-			if err := os.RemoveAll(profileDir); err == nil {
-				return
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-		t.Logf("profile dir still busy: %s", profileDir)
-	})
+	t.Cleanup(func() { _ = browser.Close() })
 	page, err := browserdriver.NewPage(browser, false)
 	if err != nil {
 		t.Fatalf("new page: %v", err)

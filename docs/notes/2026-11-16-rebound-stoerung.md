@@ -125,3 +125,43 @@ Gemessen gegen Chromium 144, headless, im Desktop-Modus einer In-Process-Session
 Die uebrigen 16 Aufrufstellen (click, fill, press, snapshot, content, ...) sind
 weiterhin nicht gemessen: fuer jede braucht es eine eigene Stoerung, die den
 Kontext genau waehrend dieser Aktion toetet.
+
+## Dritter Versuch: open und snapshot (Entscheidung zu roderik-njp)
+
+Nach der Entscheidung, nur die drei Aktionen mit dem meisten Verkehr zu messen,
+sind zwei weitere Faelle im selben Harness gelaufen.
+
+### open: feuert, seit der psp-Klassifikation
+
+`TestForcedReboundDuringOpen`: Navigation auf eine langsame Seite, 400 ms
+spaeter eine rohe Navigation auf denselben Target. Vor der Aenderung aus
+roderik-psp kam `net::ERR_ABORTED` ohne Rebind, in fuenf von fuenf Laeufen.
+Seit `browserdriver.ErrNavigationInterrupted` an der Navigate-Stelle angenommen
+wird: `rebound=1/1`, Anfrage erholt sich, dreimal hintereinander gruen.
+
+### snapshot: feuert nicht, auch nicht unter Druck
+
+`TestForcedReboundDuringSnapshot` (inzwischen entfernt, weil er 25 s kostet und
+nie feuert): Seite mit 1500 und danach 4000 Knoten, Navigation 120 ms
+beziehungsweise 30 ms nach dem Start des Snapshots, fuenf Laeufe je Aufbau.
+Ergebnis in allen zehn Laeufen: `rebound=0/0`, und der Snapshot war trotzdem
+erfolgreich (`ok=true`).
+
+Das ist ein Befund, kein Messfehler: eine Navigation toetet den
+Accessibility-Abzug offenbar nicht, er liest weiter den alten Dokumentbaum und
+kommt durch. Die snapshot-Arme greifen fuer diesen Stoerungstyp also nicht.
+
+### click und fill: kommen nicht bis zum Treiber
+
+Schon im ersten Versuch belegt (Abschnitt oben, Versuch 2): nach einer fremden
+Navigation lehnt der Daemon mit `unknown ref "@e1" (run snapshot to refresh
+refs)` ab, bevor ein Treiberaufruf entsteht. Fuer diese beiden Aktionen ist die
+Ref-Gueltigkeit die Absicherung, nicht der Rebind.
+
+### Ergebnis für roderik-njp
+
+Gemessen: open (feuert, tragend), evaluate (feuert, tragend), snapshot (feuert
+nicht), click und fill (kommen nicht bis zum Rebind). Ungemessen bleiben 13
+Aufrufstellen, meist Leseoperationen mit demselben Muster wie snapshot. Der
+Harness dafuer liegt in `internal/agent/daemon/rebound_forced_test.go`; wer eine
+weitere Stelle messen will, kopiert `TestForcedReboundDuringOpen`.

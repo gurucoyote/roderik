@@ -15,6 +15,27 @@ import (
 // trusting the text.
 //
 // Gate: RODERIK_RUN_BROWSER_TESTS=1.
+// profileDir is a browser profile that outlives Chromium's shutdown: t.TempDir()
+// removes too early while the browser still writes its Default/ tree, and the
+// failure lands in cleanup as "directory not empty".
+func profileDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "roderik-profile-")
+	if err != nil {
+		t.Fatalf("profile dir: %v", err)
+	}
+	t.Cleanup(func() {
+		for i := 0; i < 50; i++ {
+			if err := os.RemoveAll(dir); err == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Logf("profile dir still busy, left behind: %s", dir)
+	})
+	return dir
+}
+
 func TestNavigateOvertakenByNewerNavigationIsMarked(t *testing.T) {
 	if os.Getenv("RODERIK_RUN_BROWSER_TESTS") != "1" {
 		t.Skip("set RODERIK_RUN_BROWSER_TESTS=1 to run browser tests")
@@ -33,7 +54,7 @@ func TestNavigateOvertakenByNewerNavigationIsMarked(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	browser, err := Launch(LaunchOptions{Bin: bin, UserDataDir: t.TempDir(), Headless: true})
+	browser, err := Launch(LaunchOptions{Bin: bin, UserDataDir: profileDir(t), Headless: true})
 	if err != nil {
 		t.Fatalf("launch: %v", err)
 	}

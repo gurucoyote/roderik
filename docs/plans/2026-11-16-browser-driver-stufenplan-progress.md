@@ -90,9 +90,17 @@ Stufe 2 ist damit vollständig abgeschlossen.
 
 ## Nächster Task
 
-roderik-njp ist teilweise gemessen: der Rebind-Arm in handleEvaluate feuert
-unter erzwungener Navigation und ist tragend (rebound=1/1, Anfrage erholt
-sich), ein pauschaler Rückbau der rebound-Logik ist damit ausgeschlossen. Die
-übrigen 16 Aufrufstellen sind ungemessen. Offen ausserdem: roderik-psp
-(ERR_ABORTED gilt nicht als transient) und die Verbreiterung des Harness in
-roderik-njp.
+Vier Entscheidungen vom 2026-11-16 sind umgesetzt:
+
+- roderik-psp ist zu: eine überholte Navigation (net::ERR_ABORTED) wird lokal
+  in browserdriver markiert und nur an der Navigate-Stelle in handleOpen
+  angenommen, drivererr bleibt unverändert. Rot-Grün belegt, Commit 6232791.
+- roderik-njp ist zu: open und evaluate feuern und sind tragend, snapshot
+  feuert nicht, click und fill werden von der Ref-Gültigkeit abgefangen.
+  13 Stellen bleiben ungemessen, der Harness liegt bereit.
+- Das lokale Chromium 144 unter dem Pin 155 ist als bewusste Lücke in
+  docs/notes/browser-driver-pins.md festgehalten, kein Upgrade.
+- Neu angelegt: roderik-xev, Stufe 2.7, Testfall für Maus-Klick und fill im
+  Desktop-Modus. Es blockiert das Epic roderik-9rv.
+
+Damit ist der nächste Arbeitsschritt roderik-xev; das Epic schließt danach.

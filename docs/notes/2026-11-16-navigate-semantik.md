@@ -29,15 +29,31 @@ einer nicht.
 - Daemon (handleOpen inklusive beider Rebound-Stellen) und cmd/root.go (LoadURL)
   rufen den Wrapper jetzt, damit dieselbe Formulierung überall gilt.
 
-## Bekannter Flake
+## Ehemals "Bekannter Flake": Aufräumrennen, nicht Zeitfenster
 
-Ein Lauf der vollen Suite parallel meldete TestNavigateSemantics rot, drei
-Einzelläufe und zwei weitere volle Läufe danach waren grün. Verdacht: die engen
-Zeitfenster (500 ms Timeout, 3 s Download) unter Last. Entschärft auf 1 s
-beziehungsweise 5 s, Download-Obergrenze auf 20 s. Reproduktion:
+Zuerst als Zeitfenster-Problem gedeutet (500 ms Timeout, 3 s Download) und
+entschärft. Am 2026-11-16 zeigte der Lauf mit `-count=2` die echte Ursache:
 
 ```
-RODERIK_RUN_BROWSER_TESTS=1 TMPDIR=/tmp go test ./... -count=3
+--- FAIL: TestNavigateSemantics (7.12s)
+    testing.go:1369: TempDir RemoveAll cleanup: unlinkat
+    /tmp/TestNavigateSemantics.../001/Default: directory not empty
+```
+
+Die Zusicherungen waren grün; der Test fiel beim Aufräumen, weil Chromium nach
+`Close` noch einen Moment in sein `Default/`-Verzeichnis schreibt und
+`t.TempDir()` sofort löscht. Behoben an der Wurzel mit einem gemeinsamen Helfer
+`browserProfileDir` (internal/agent/daemon/browser_smoke_test.go,
+internal/browserdriver/navigate_aborted_browser_test.go): eigenes Verzeichnis
+unter dem Scratch-Verzeichnis, Löschen mit Nachfassen bis zu fünf Sekunden, und
+das Verzeichnis wird vor dem Browser registriert, damit `Close` zuerst läuft.
+
+Drei volle Läufe mit `-count=3` danach grün. Die entschärften Zeitfenster
+bleiben, sie waren aber nicht die Ursache. Reproduktion des alten Fehlers ist
+ohne den Helfer möglich:
+
+```
+RODERIK_RUN_BROWSER_TESTS=1 TMPDIR=/tmp go test ./internal/agent/daemon -count=2
 ```
 
 ## Grenzen

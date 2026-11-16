@@ -40,6 +40,29 @@ func startSmokeServer(t *testing.T) *httptest.Server {
 	return srv
 }
 
+// browserProfileDir hands out a profile directory Chromium has already let go
+// of. t.TempDir() removes too early: for a moment after Close the browser still
+// writes its Default/ tree, RemoveAll fails with "directory not empty", and the
+// test fails in cleanup while its assertions all passed. Register this before
+// the browser's own cleanup, so Close runs first (cleanups run last in, first out).
+func browserProfileDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "roderik-profile-")
+	if err != nil {
+		t.Fatalf("profile dir: %v", err)
+	}
+	t.Cleanup(func() {
+		for i := 0; i < 50; i++ {
+			if err := os.RemoveAll(dir); err == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Logf("profile dir still busy, left behind: %s", dir)
+	})
+	return dir
+}
+
 func startSmokeBrowser(t *testing.T) (*browserdriver.Browser, string) {
 	t.Helper()
 	if os.Getenv("RODERIK_RUN_BROWSER_TESTS") != "1" {
@@ -51,7 +74,7 @@ func startSmokeBrowser(t *testing.T) (*browserdriver.Browser, string) {
 	}
 	b, err := browserdriver.Launch(browserdriver.LaunchOptions{
 		Bin:         bin,
-		UserDataDir: t.TempDir(),
+		UserDataDir: browserProfileDir(t),
 		Headless:    true,
 	})
 	if err != nil {
