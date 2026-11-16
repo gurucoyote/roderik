@@ -971,7 +971,9 @@ Top-level commands like duck/yttrans/screenshot/pdf remain available for direct 
   # MCP servers
   roderik mcp-headless
   roderik.exe mcp-desktop`,
-	Args: cobra.ArbitraryArgs,
+	Args: func(cmd *cobra.Command, args []string) error {
+		return validateRootTarget(args)
+	},
 	PersistentPreRun: func(cmd *cobra.Command, args []string) {
 		if cmd.Name() == "agent-daemon" || cmd.Name() == "agent-client" || cmd.Name() == "mcp-headless" || cmd.Name() == "mcp-desktop" {
 			return
@@ -1206,6 +1208,49 @@ func isProfileLockError(err error) bool {
 func isValidURL(str string) bool {
 	u, err := url.Parse(str)
 	return err == nil && u.Scheme != "" && u.Host != ""
+}
+
+// validateRootTarget rejects a first argument that is neither a URL, a host, a
+// path nor an existing file. Without this check the root command treats a
+// mistyped subcommand as the target: it prepares a browser and hands the word
+// to the driver as a URL, which fails late and leaves a browser behind.
+func validateRootTarget(args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	if isPlausibleRootTarget(args[0]) {
+		return nil
+	}
+	return fmt.Errorf("unknown command or target %q: for browser actions use \"roderik agent-client open <url>\"", args[0])
+}
+
+// isPlausibleRootTarget reports whether a bare word can be meant as a target
+// rather than as a command.
+func isPlausibleRootTarget(target string) bool {
+	s := strings.TrimSpace(target)
+	if s == "" {
+		return false
+	}
+	if isValidURL(s) {
+		return true
+	}
+	if strings.ContainsAny(s, `/\`) {
+		return true
+	}
+	if info, err := os.Stat(s); err == nil && !info.IsDir() {
+		return true
+	}
+	host, _, hasPort := strings.Cut(s, ":")
+	if hasPort && host != "" {
+		return true
+	}
+	if host == "localhost" {
+		return true
+	}
+	if strings.ContainsAny(host, " 	") {
+		return false
+	}
+	return strings.Contains(host, ".")
 }
 
 func LoadURL(targetURL string) (*browserdriver.Page, error) {
