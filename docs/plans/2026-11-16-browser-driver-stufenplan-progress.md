@@ -43,10 +43,14 @@ Stufe 2 ist damit vollständig abgeschlossen.
 
 ## Stufe 3 - offen
 
+- [x] roderik-zto Pin-Politik. internal/browserdriver/version.go liest nach
+      Connect einmal getVersion, Fenster aus dem Pin abgeleitet (Pin-Major und
+      drei davor), eine Logzeile bei Abweichung. Beleg: docs/notes/browser-driver-pins.md.
+      Befund dabei: das lokale Alpine-Chromium ist 144, der Pin 155 - die
+      Smoke-Suite läuft also außerhalb des Support-Fensters.
 - [ ] roderik-4jy rebound messen
 - [ ] roderik-5ad rebound bauen
 - [ ] roderik-5jm JS-Helper
-- [ ] roderik-zto Pin-Politik
 
 ## Build-Status
 
@@ -74,6 +78,7 @@ Stufe 2 ist damit vollständig abgeschlossen.
 
 ## Nächster Task
 
-roderik-zto (Treiber-Pin sichtbar machen), weil der Desktop-Chrome mit 157 zwei
-Major über dem Protokoll-Pin 155 liegt - das ist die billigste offene Lücke.
-Danach roderik-4jy (rebound messen) als Vorbereitung für Stufe 3.
+roderik-4jy (rebound messen): Zähler für Rebind-Versuche und -Erfolge im
+Daemon, Unit-Test ohne Chrome, danach ein echter Playbook-Lauf. Ohne diese
+Zahl wird an der rebound-Logik nichts umgebaut (roderik-5ad hängt daran).
+roderik-zto (Pin-Politik) ist erledigt: Logzeile und Upgrade-Routine stehen.

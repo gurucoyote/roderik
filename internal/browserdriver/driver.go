@@ -103,6 +103,7 @@ func Launch(opts LaunchOptions) (*Browser, error) {
 	if err := b.Connect(); err != nil {
 		return nil, fmt.Errorf("connect to browser: %w", err)
 	}
+	CheckVersion(b)
 	return b, nil
 }
 
@@ -114,6 +115,7 @@ func Attach(wsURL string) (*Browser, error) {
 	if err := b.Connect(); err != nil {
 		return nil, fmt.Errorf("connect to %s: %w", wsURL, err)
 	}
+	CheckVersion(b)
 	return b, nil
 }
 
