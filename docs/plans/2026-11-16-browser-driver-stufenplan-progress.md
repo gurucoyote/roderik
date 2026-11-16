@@ -34,7 +34,12 @@ Stand: 2026-11-16 21:05
       Load-Wait weiter, Download-Ziel scheitert in rund 18 ms mit eigenem Fehler,
       Timeout nennt jetzt URL und Dauer über browserdriver.Navigate.
       Beleg: docs/notes/2026-11-16-navigate-semantik.md, Commit 3307181.
-- [ ] roderik-w00 Abnahme Stufe 2 an echten Playbooks.
+- [x] roderik-w00 Abnahme Stufe 2 am echten Messenger-Playbook: Anhang ohne
+      neuen Tab, 51 Refs, Klick auf Chats, Klick ins Suchfeld, trusted
+      "wandprobe" getippt und wieder geleert, Thread-Liste unverändert.
+      Beleg: docs/notes/2026-11-16-abnahme-stufe2-messenger.md.
+
+Stufe 2 ist damit vollständig abgeschlossen.
 
 ## Stufe 3 - offen
 
@@ -69,6 +74,6 @@ Stand: 2026-11-16 21:05
 
 ## Nächster Task
 
-roderik-w00: Abnahme Stufe 2 am echten Playbook (Messenger-Lesen, Snapshot,
-Klick auf einen harmlosen Link) mit dem wand-Binary auf einer eigenen Session.
-Dafür brauche ich Martins Ja, weil es seinen eingeloggten Tab benutzt.
+roderik-zto (Treiber-Pin sichtbar machen), weil der Desktop-Chrome mit 157 zwei
+Major über dem Protokoll-Pin 155 liegt - das ist die billigste offene Lücke.
+Danach roderik-4jy (rebound messen) als Vorbereitung für Stufe 3.
