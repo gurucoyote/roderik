@@ -22,8 +22,11 @@ Stand: 2026-11-16 21:05
 - [x] roderik-jw6 stealth als eigener Patch, Commit cd205ac. Anwendung über
       EvalOnNewDocument statt der 187k-Zeichen-Nutzlast; Subtest prüft
       navigator.webdriver und window.chrome.
-- [ ] roderik-p8o Device und Attach. Attach behält NoDefaultDevice; echter
-      Windows-Anhang hier nicht prüfbar, offen bis Test an Martins Rechner.
+- [x] roderik-p8o Device und Attach, live an Chrome 157 geprüft: eigener
+      Session-Name am selben Port und Profil, kein Scaffold-Tab, echter
+      Windows-UA, webdriver false, visibilityState visible, press Tab trusted.
+      Beleg: docs/notes/2026-11-16-desktop-attach-wand.md. Offen bleibt nur
+      Maus-Klick und fill im Desktop-Modus als eigener Testfall.
 - [ ] roderik-4qv Navigate erst nach Document-Commit. wand-Verhalten, im Smoke
       indirekt gedeckt (Navigation, Klick, Netzwerk), aber nicht als eigener Fall.
 - [ ] roderik-y55 Fehler-Matching auf wand-Texte prüfen.
@@ -54,10 +57,13 @@ Stand: 2026-11-16 21:05
   Testdateien mit umgestellt und go-rod ist wirklich aus dem Modul.
 - Der SSRF-Guard blockt file:// und 127.0.0.1. Lokale Proben laufen deshalb
   über den httptest-Server im Test, nicht über die CLI.
+- Dein Desktop-Chrome ist Version 157, wand pinnt das Protokoll auf 155. Die im
+  Desktop-Test benutzten Domänen verhalten sich unverändert; als Risiko für
+  Randdomänen notiert und gehört in roderik-zto (Pin-Politik).
 - Commit 5707307 trägt zusätzlich Desktop-Arbeit, die schon vor der Sitzung
   uncommittet war (desktop.go, probe_configured_port_test.go, tab_flood_test.go).
 
 ## Nächster Task
 
 roderik-y55 (Fehler-Matching), weil sie ohne Windows-Chrome prüfbar ist.
-Danach roderik-p8o an Martins Rechner.
+Danach roderik-4qv (Navigate-Commit) und roderik-w00 (Abnahme Stufe 2).
