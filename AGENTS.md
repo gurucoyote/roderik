@@ -73,6 +73,9 @@ PR-Workflow mit Vorlage; committet wird lokal.
 - Standardbibliothek `testing`, `_test.go` neben der Quelle.
 - Namen als `Test<Verhalten>`, z. B. `TestPrepareBrowserFallback`.
 - Browserprofile in `t.TempDir()`, nie im echten Profilverzeichnis.
+- Tests, die Unix-Sockets binden (`internal/agent/client`), brauchen ein kurzes
+  `TMPDIR=/tmp`. Unter dem langen Scratch-Verzeichnis scheitert `bind` mit
+  "invalid argument", und das sieht wie ein Produktfehler aus.
 - Beobachtete Flakes mit Reproduktionsbefehl in `docs/` festhalten.
 - Was ein Test beweisen soll, steht im Ticket: Unit-Test ohne Chrome, Integrationstest
   hinter dem Gate, oder Probe am echten Playbook.
