@@ -3,15 +3,15 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
+	"roderik/internal/browserdriver"
 )
 
-var getElementHTML = func(el *rod.Element) (string, error) {
+var getElementHTML = func(el *browserdriver.Element) (string, error) {
 	return el.HTML()
 }
 
-var getElementText = func(el *rod.Element) (string, error) {
+var getElementText = func(el *browserdriver.Element) (string, error) {
 	return el.Text()
 }
 
@@ -19,7 +19,7 @@ type boxModel interface {
 	Box() *proto.DOMRect
 }
 
-var getElementShape = func(el *rod.Element) (boxModel, error) {
+var getElementShape = func(el *browserdriver.Element) (boxModel, error) {
 	shape, err := el.Shape()
 	if err != nil {
 		return nil, err
@@ -27,11 +27,11 @@ var getElementShape = func(el *rod.Element) (boxModel, error) {
 	return shape, nil
 }
 
-var describeElementFunc = func(el *rod.Element) (*proto.DOMNode, error) {
+var describeElementFunc = func(el *browserdriver.Element) (*proto.DOMNode, error) {
 	return el.Describe(0, true)
 }
 
-var getElementXPath = func(el *rod.Element) (string, error) {
+var getElementXPath = func(el *browserdriver.Element) (string, error) {
 	return el.GetXPath(true)
 }
 
@@ -48,7 +48,7 @@ const computedStylesScript = `() => {
 	return styleObject;
 }`
 
-var getComputedStyles = func(el *rod.Element) (interface{}, error) {
+var getComputedStyles = func(el *browserdriver.Element) (interface{}, error) {
 	result, err := el.Eval(computedStylesScript)
 	if err != nil {
 		return nil, err

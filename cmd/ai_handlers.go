@@ -15,13 +15,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
 	"github.com/mark3labs/mcp-go/mcp"
 	"roderik/browser"
 	duckduck "roderik/duckduck"
 	aitools "roderik/internal/ai/tools"
 	"roderik/internal/appdirs"
+	"roderik/internal/browserdriver"
 )
 
 var registerHandlersOnce sync.Once
@@ -109,7 +109,7 @@ func loadURLHandler(ctx context.Context, args map[string]interface{}) (aitools.R
 	return res, nil
 }
 
-func loadURLWithFallback(rawURL string) (*rod.Page, string, error) {
+func loadURLWithFallback(rawURL string) (*browserdriver.Page, string, error) {
 	page, err := LoadURL(rawURL)
 	if err == nil {
 		return page, rawURL, nil

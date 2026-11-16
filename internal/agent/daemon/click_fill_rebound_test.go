@@ -157,7 +157,6 @@ func TestResolveTargetDesktopNonDesktopNoRebound(t *testing.T) {
 	}
 }
 
-
 // --- isTransientErrorString tests ---
 
 func TestIsTransientErrorStringPatterns(t *testing.T) {

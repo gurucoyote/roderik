@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
 	"roderik/internal/agent/protocol"
 	"roderik/internal/appdirs"
+	"roderik/internal/browserdriver"
 )
 
 const (
@@ -416,7 +416,7 @@ func (f networkLogFilter) matches(entry *networkLogEntry) bool {
 	return true
 }
 
-func ensurePageNetworkEvents(session *Session, page *rod.Page) error {
+func ensurePageNetworkEvents(session *Session, page *browserdriver.Page) error {
 	if session == nil || page == nil {
 		return nil
 	}

@@ -14,8 +14,9 @@ import (
 // internal/browserdriver, so a later driver swap stays a one-file change.
 //
 // Two exemptions, both deliberate:
-//   - lib/proto is the CDP schema, not driver code. It moves with the driver
-//     but needs no wrapper, so call sites may import it directly.
+//   - lib/proto and lib/input carry CDP wire constants (schema types, key
+//     codes). They move with the driver but need no wrapper, so call sites may
+//     import them directly; the driver swap touches their import path.
 //   - test files and the examples module may start a browser on their own;
 //     they never ship.
 func TestNoDirectRodImports(t *testing.T) {
@@ -51,7 +52,9 @@ func TestNoDirectRodImports(t *testing.T) {
 		}
 		for _, imp := range file.Imports {
 			importPath := imp.Path.Value
-			if !strings.Contains(importPath, "go-rod") || strings.Contains(importPath, "/lib/proto") {
+			if !strings.Contains(importPath, "go-rod") ||
+				strings.Contains(importPath, "/lib/proto") ||
+				strings.Contains(importPath, "/lib/input") {
 				continue
 			}
 			rel, relErr := filepath.Rel(root, filePath)

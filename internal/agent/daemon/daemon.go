@@ -23,9 +23,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/input"
-	"github.com/go-rod/rod/lib/launcher"
 	"github.com/go-rod/rod/lib/proto"
 	"roderik/browser"
 	"roderik/internal/agent/forms"
@@ -34,6 +32,7 @@ import (
 	"roderik/internal/agent/safety"
 	"roderik/internal/agent/snapshot"
 	"roderik/internal/appdirs"
+	"roderik/internal/browserdriver"
 	"roderik/internal/buildinfo"
 	"roderik/internal/desktop"
 	"roderik/internal/markdown"
@@ -57,13 +56,13 @@ var (
 	daemonEnsurePage        = ensurePage
 	daemonRunSnapshot       = snapshot.Snapshot
 	daemonAttachDesktop     = desktop.AttachToWindowsChrome
-	daemonSnapshotPage      = func(page *rod.Page) *rod.Page {
+	daemonSnapshotPage      = func(page *browserdriver.Page) *browserdriver.Page {
 		if page == nil {
 			return nil
 		}
 		return page.Timeout(8 * time.Second)
 	}
-	daemonBrowserVersion = func(browser *rod.Browser) error {
+	daemonBrowserVersion = func(browser *browserdriver.Browser) error {
 		if browser == nil {
 			return errors.New("nil browser")
 		}
@@ -94,8 +93,8 @@ type Session struct {
 	mu                    sync.Mutex
 	initMu                sync.Mutex
 	opMu                  sync.Mutex
-	Browser               *rod.Browser
-	Page                  *rod.Page
+	Browser               *browserdriver.Browser
+	Page                  *browserdriver.Page
 	Refs                  map[string]snapshot.Ref
 	RefsValid             bool
 	RefsGeneration        int
@@ -1717,7 +1716,7 @@ func handleCaptureMarkdown(ctx context.Context, req protocol.Request, session *S
 	}
 	_ = page.Timeout(10 * time.Second).WaitLoad()
 
-	var target *rod.Element
+	var target *browserdriver.Element
 	if strings.TrimSpace(params.Selector) == "" {
 		target, err = page.Element("body")
 		if err != nil {
@@ -2449,7 +2448,7 @@ func handleNetworkIdle(ctx context.Context, req protocol.Request, session *Sessi
 
 // waitForNetworkIdle blocks until NetworkAlmostIdle fires or timeout.
 // Pattern from KleinKai renderfetch.
-func waitForNetworkIdle(page *rod.Page, timeout time.Duration) bool {
+func waitForNetworkIdle(page *browserdriver.Page, timeout time.Duration) bool {
 	done := make(chan struct{})
 	var fired bool
 	go func() {
@@ -2679,7 +2678,7 @@ func bringPageToFront(requestID string, session *Session) *protocol.Response {
 		resp := errorResponse(requestID, errors.New("bring-to-front: no active page"))
 		return &resp
 	}
-	activateAndFront := func(p *rod.Page) error {
+	activateAndFront := func(p *browserdriver.Page) error {
 		if _, err := p.Activate(); err != nil {
 			return err
 		}
@@ -2704,7 +2703,7 @@ func bringPageToFront(requestID string, session *Session) *protocol.Response {
 	return nil
 }
 
-func fallbackTargetURL(page *rod.Page, session *Session) (string, bool) {
+func fallbackTargetURL(page *browserdriver.Page, session *Session) (string, bool) {
 	info := bestTargetInfo(page, session)
 	if info == nil || info.URL == "" {
 		return "", false
@@ -2712,7 +2711,7 @@ func fallbackTargetURL(page *rod.Page, session *Session) (string, bool) {
 	return info.URL, true
 }
 
-func fallbackTargetTitle(page *rod.Page, session *Session) (string, bool) {
+func fallbackTargetTitle(page *browserdriver.Page, session *Session) (string, bool) {
 	info := bestTargetInfo(page, session)
 	if info == nil || info.Title == "" {
 		return "", false
@@ -2720,7 +2719,7 @@ func fallbackTargetTitle(page *rod.Page, session *Session) (string, bool) {
 	return info.Title, true
 }
 
-func bestTargetInfo(page *rod.Page, session *Session) *proto.TargetTargetInfo {
+func bestTargetInfo(page *browserdriver.Page, session *Session) *proto.TargetTargetInfo {
 	if page == nil || session == nil {
 		return nil
 	}
@@ -2731,7 +2730,7 @@ func bestTargetInfo(page *rod.Page, session *Session) *proto.TargetTargetInfo {
 	return bestTargetInfoFromBrowser(browser)
 }
 
-func bestTargetInfoFromBrowser(browser *rod.Browser) *proto.TargetTargetInfo {
+func bestTargetInfoFromBrowser(browser *browserdriver.Browser) *proto.TargetTargetInfo {
 	if browser == nil {
 		return nil
 	}
@@ -3075,7 +3074,7 @@ func parseTargetTextParams(raw json.RawMessage) (targetTextParams, error) {
 	return params, nil
 }
 
-func resolveTarget(session *Session, target string) (*rod.Element, error) {
+func resolveTarget(session *Session, target string) (*browserdriver.Element, error) {
 	if session == nil {
 		return nil, errors.New("missing session")
 	}
@@ -3099,7 +3098,7 @@ func resolveTarget(session *Session, target string) (*rod.Element, error) {
 // SPA pages would surface the raw resolve error and leave the session in a state
 // where the next request sees "no active page". Only a few action handlers use the
 // plain resolveTarget (via this wrapper); others call ensurePage directly.
-func resolveTargetDesktop(ctx context.Context, session *Session, cfg Config, target string) (*rod.Element, error) {
+func resolveTargetDesktop(ctx context.Context, session *Session, cfg Config, target string) (*browserdriver.Element, error) {
 	el, err := resolveTarget(session, target)
 	if err == nil {
 		return el, nil
@@ -3136,7 +3135,7 @@ func clearSessionBrowser(session *Session) {
 	session.mu.Unlock()
 }
 
-func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, error) {
+func ensurePage(ctx context.Context, session *Session, cfg Config) (*browserdriver.Page, error) {
 	if session == nil {
 		return nil, errors.New("missing session")
 	}
@@ -3154,7 +3153,7 @@ func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, e
 						session.mu.Unlock()
 					}
 				}
-				retarget := func() (*rod.Page, bool) {
+				retarget := func() (*browserdriver.Page, bool) {
 					if best := bestTargetInfoFromBrowser(browser); best != nil && best.TargetID != "" {
 						if newPage, err := browser.PageFromTarget(best.TargetID); err == nil {
 							session.mu.Lock()
@@ -3225,7 +3224,7 @@ func ensurePage(ctx context.Context, session *Session, cfg Config) (*rod.Page, e
 	return page, nil
 }
 
-func reboundDesktopPage(ctx context.Context, session *Session, cfg Config) (*rod.Page, error) {
+func reboundDesktopPage(ctx context.Context, session *Session, cfg Config) (*browserdriver.Page, error) {
 	if session == nil {
 		return nil, errors.New("desktop: missing session")
 	}
@@ -3290,7 +3289,7 @@ func isTransientErrorString(s string) bool {
 	return false
 }
 
-func ensureBrowser(ctx context.Context, session *Session, cfg Config) (*rod.Browser, error) {
+func ensureBrowser(ctx context.Context, session *Session, cfg Config) (*browserdriver.Browser, error) {
 	session.initMu.Lock()
 	defer session.initMu.Unlock()
 
@@ -3340,39 +3339,30 @@ func ensureBrowser(ctx context.Context, session *Session, cfg Config) (*rod.Brow
 		return nil, fmt.Errorf("ensure profile dir: %w", err)
 	}
 
-	path, found := launcher.LookPath()
+	path, found := browserdriver.LookPath()
 	if !found {
 		return nil, errors.New("browser executable path not found")
 	}
-	launch := func(dir string, label string) (string, error) {
+	launch := func(dir string, label string) (*browserdriver.Browser, error) {
 		log.Printf("[AGENT] launching browser profile=%s path=%s", label, dir)
-		return launcher.New().Bin(path).
-			Set("disable-web-security").
-			Set("disable-setuid-sandbox").
-			Set("no-sandbox").
-			Set("no-first-run", "true").
-			Set("disable-gpu").
-			Set("user-data-dir", dir).
-			Headless(true).
-			Launch()
+		return browserdriver.Launch(browserdriver.LaunchOptions{
+			Bin:         path,
+			UserDataDir: dir,
+			Headless:    true,
+		})
 	}
 
-	controlURL, err := launch(profileDir, "persistent")
+	browser, err = launch(profileDir, "persistent")
 	if err != nil && isProfileLockError(err) {
 		tempDir, mkErr := os.MkdirTemp(userData, "agent-profile-")
 		if mkErr != nil {
 			return nil, fmt.Errorf("create temp profile: %w", mkErr)
 		}
 		log.Printf("[AGENT] persistent profile locked, falling back to temp profile")
-		controlURL, err = launch(tempDir, "temp")
+		browser, err = launch(tempDir, "temp")
 	}
 	if err != nil {
 		return nil, fmt.Errorf("launch browser: %w", err)
-	}
-
-	browser = rod.New().ControlURL(controlURL)
-	if err := browser.Connect(); err != nil {
-		return nil, fmt.Errorf("connect browser: %w", err)
 	}
 
 	session.mu.Lock()
@@ -3413,7 +3403,7 @@ func shouldApplyProfileTitle(title, profile string) bool {
 	return strings.TrimSpace(title) != "" || strings.TrimSpace(profile) != ""
 }
 
-func waitForURL(page *rod.Page, pattern string, timeout time.Duration) error {
+func waitForURL(page *browserdriver.Page, pattern string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		info, err := page.Info()
@@ -3428,7 +3418,7 @@ func waitForURL(page *rod.Page, pattern string, timeout time.Duration) error {
 	return fmt.Errorf("wait url: timeout")
 }
 
-func waitForText(page *rod.Page, text string, timeout time.Duration) error {
+func waitForText(page *browserdriver.Page, text string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		txt, err := page.Eval("() => document.body ? document.body.innerText : ''")
@@ -3443,7 +3433,7 @@ func waitForText(page *rod.Page, text string, timeout time.Duration) error {
 	return fmt.Errorf("wait text: timeout")
 }
 
-func waitForLoad(page *rod.Page, mode string) error {
+func waitForLoad(page *browserdriver.Page, mode string) error {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case "", "load":
 		return page.Timeout(30 * time.Second).WaitLoad()
@@ -3456,7 +3446,7 @@ func waitForLoad(page *rod.Page, mode string) error {
 	}
 }
 
-func listPageTargets(browser *rod.Browser) ([]*proto.TargetTargetInfo, error) {
+func listPageTargets(browser *browserdriver.Browser) ([]*proto.TargetTargetInfo, error) {
 	res, err := proto.TargetGetTargets{}.Call(browser)
 	if err != nil {
 		return nil, err
@@ -3471,7 +3461,7 @@ func listPageTargets(browser *rod.Browser) ([]*proto.TargetTargetInfo, error) {
 	return targets, nil
 }
 
-func waitForFn(page *rod.Page, fn string, timeout time.Duration) error {
+func waitForFn(page *browserdriver.Page, fn string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		res, err := page.Eval(fn)

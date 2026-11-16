@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
+	"roderik/internal/browserdriver"
 )
 
 const DefaultProfileDir = "Roderik"
@@ -31,8 +31,8 @@ type AttachConfig struct {
 }
 
 type AttachResult struct {
-	Browser  *rod.Browser
-	Page     *rod.Page
+	Browser  *browserdriver.Browser
+	Page     *browserdriver.Page
 	WSURL    string
 	HostUsed string
 }
@@ -75,7 +75,36 @@ func AttachToWindowsChrome(ctx context.Context, cfg AttachConfig) (AttachResult,
 			return attachViaWebSocket(logf, wsURL, hostUsed)
 		}
 	}
+	// A fixed (non-zero) debug port makes Chrome skip the DevToolsActivePort file, so the
+	// file-based check above cannot see a Chrome that is already listening on that port. A
+	// stale or missing DevToolsActivePort would then send us into the launch path below on
+	// every attach; Chrome forwards that launch to the running instance, which pops a new
+	// visible window to the foreground each time. Probe the configured port directly before
+	// deciding to launch, so an already-running Chrome is attached to instead of relaunched.
+	if wsURL, hostUsed, ok := probeConfiguredDebugPort(ctx, logf); ok {
+		logf("found configured debug port %s; attaching without launching\n", desktopRemoteDebugPort())
+		return attachViaWebSocket(logf, wsURL, hostUsed)
+	}
+
 	logf("no existing Chrome DevTools endpoint detected; launching Chrome\n")
+
+	// Guard against tab floods (28.10.2026: 450 scaffold tabs + 131 copies of one chat
+	// tab in a single profile). Chrome forwards a launch to the ALREADY RUNNING instance
+	// and opens the start URL as one more tab - so every launch while Chrome merely has
+	// a hiccup (sleep, hung renderer, auto-update restart) adds a tab for good.
+	// If a Chrome process with this profile exists, never launch: wait for its DevTools
+	// port instead and fail with a clear message.
+	if count, known := chromeProcessesForProfile(logf, userDataDir); known && count > 0 {
+		logf("Chrome already runs for this profile (%d processes) but its DevTools port does not answer; waiting instead of launching another instance\n", count)
+		if wsURL, hostUsed, ok := waitConfiguredDebugPort(ctx, logf, 30*time.Second); ok {
+			return attachViaWebSocket(logf, wsURL, hostUsed)
+		}
+		return AttachResult{}, fmt.Errorf(
+			"Chrome runs for profile %q but its DevTools port %s stayed unreachable; "+
+				"no second instance launched (that would add another start tab). "+
+				"Bring the existing Chrome to the front or close it once, then retry",
+			profileDirName, desktopRemoteDebugPort())
+	}
 
 	winChrome, err := FindChromeOnWindows()
 	if err != nil {
@@ -143,6 +172,101 @@ func AttachToWindowsChrome(ctx context.Context, cfg AttachConfig) (AttachResult,
 type pollConfig struct {
 	MaxAttempts int
 	Pause       time.Duration
+}
+
+// probeConfiguredDebugPort checks whether a Chrome is already answering on the debug port
+// configured via RODERIK_DESKTOP_REMOTE_DEBUGGING_PORT. Returning ok=false also covers the
+// "no fixed port configured" case (port 0), in which the caller falls through to the normal
+// launch path. Kept as its own function so the guard is testable without a browser.
+func probeConfiguredDebugPort(ctx context.Context, logf func(string, ...interface{})) (string, string, bool) {
+	port := desktopRemoteDebugPort()
+	if port == "0" {
+		return "", "", false
+	}
+	wsURL, hostUsed, err := pollWebSocketURLForPort(ctx, logf, port, pollConfig{
+		MaxAttempts: 1,
+		Pause:       100 * time.Millisecond,
+	})
+	if err != nil || wsURL == "" {
+		return "", "", false
+	}
+	return wsURL, hostUsed, true
+}
+
+// chromeProcessScanTimeout bounds the Windows process query so an attach never hangs on it.
+const chromeProcessScanTimeout = 8 * time.Second
+
+// chromeProcessesForProfile counts running Windows Chrome processes whose command line
+// carries this profile directory. It answers the question the launch branch must ask
+// before starting anything: is a Chrome already alive for this profile?
+//
+// Reason (28.10.2026): a launch while Chrome runs is forwarded to that instance and opens
+// the start URL as one more tab. Repeating that over sleep phases and auto-update
+// restarts left 450 scaffold tabs plus 131 copies of the same chat tab in one profile.
+// known=false means "could not determine" - the caller then keeps its old behaviour.
+func chromeProcessesForProfile(logf func(string, ...interface{}), userDataDir string) (int, bool) {
+	leaf := filepath.Base(strings.TrimRight(strings.ReplaceAll(userDataDir, `\`, "/"), "/"))
+	if leaf == "" || leaf == "." || leaf == "/" {
+		return 0, false
+	}
+	ps := "powershell.exe"
+	if _, err := exec.LookPath(ps); err != nil {
+		found := ""
+		for _, cand := range []string{
+			"/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
+			"/mnt/c/Windows/System32/WindowsPowerShell/v1.0/pwsh.exe",
+			"/mnt/c/Program Files/PowerShell/7/pwsh.exe",
+		} {
+			if _, statErr := os.Stat(cand); statErr == nil {
+				found = cand
+				break
+			}
+		}
+		if found == "" {
+			return 0, false
+		}
+		ps = found
+	}
+	script := fmt.Sprintf(
+		`(Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*%s*' } | Measure-Object).Count`,
+		leaf)
+	ctx, cancel := context.WithTimeout(context.Background(), chromeProcessScanTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, ps, "-NoProfile", "-NonInteractive", "-Command", script).Output()
+	if err != nil {
+		logf("warning: could not query running Chrome processes: %v\n", err)
+		return 0, false
+	}
+	n, convErr := strconv.Atoi(strings.TrimSpace(strings.ReplaceAll(string(out), "\r", "")))
+	if convErr != nil {
+		logf("warning: unexpected Chrome process count %q\n", string(out))
+		return 0, false
+	}
+	return n, true
+}
+
+// waitConfiguredDebugPort polls the configured debug port until budget runs out. Used by
+// the launch guard: if Chrome is alive but briefly unresponsive, its port usually comes
+// back within a few seconds - far better than opening another start tab.
+func waitConfiguredDebugPort(ctx context.Context, logf func(string, ...interface{}), budget time.Duration) (string, string, bool) {
+	port := desktopRemoteDebugPort()
+	if port == "0" {
+		return "", "", false
+	}
+	deadline := time.Now().Add(budget)
+	for {
+		if wsURL, hostUsed, ok := probeConfiguredDebugPort(ctx, logf); ok {
+			return wsURL, hostUsed, true
+		}
+		if time.Now().After(deadline) {
+			return "", "", false
+		}
+		select {
+		case <-ctx.Done():
+			return "", "", false
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 func pollWebSocketURL(ctx context.Context, logf func(string, ...interface{}), cfg pollConfig) (string, string, error) {
@@ -496,9 +620,9 @@ func attachViaWebSocket(logf func(string, ...interface{}), wsURL, hostUsed strin
 	// page object it creates. On the user's own desktop Chrome that silently rewrites
 	// navigator.userAgent to "Macintosh ... Chrome/114" and overrides screen metrics -
 	// a bot red flag and a change to the user's real browser. Keep the real UA.
-	browser := rod.New().ControlURL(wsURL).NoDefaultDevice()
-	if err := browser.Connect(); err != nil {
-		return AttachResult{}, fmt.Errorf("failed to connect to Chrome DevTools at %s: %w", wsURL, err)
+	browser, err := browserdriver.Attach(wsURL)
+	if err != nil {
+		return AttachResult{}, fmt.Errorf("failed to attach to Chrome DevTools: %w", err)
 	}
 
 	browser = browser.Timeout(30 * time.Second)
@@ -615,7 +739,7 @@ func desktopFallbackDebugPort() string {
 	return override
 }
 
-func pickBestTargetPage(browser *rod.Browser) (*rod.Page, error) {
+func pickBestTargetPage(browser *browserdriver.Browser) (*browserdriver.Page, error) {
 	res, err := proto.TargetGetTargets{}.Call(browser)
 	if err != nil {
 		return nil, err
@@ -631,7 +755,7 @@ func pickBestTargetPage(browser *rod.Browser) (*rod.Page, error) {
 // liveness probe for a page whose DevTools agent may have stopped answering:
 // the browser node can be perfectly healthy while the page target silently
 // ignores every page-level command.
-func probePageAlive(page *rod.Page, timeout time.Duration) error {
+func probePageAlive(page *browserdriver.Page, timeout time.Duration) error {
 	if page == nil {
 		return errors.New("desktop: nil page")
 	}
@@ -682,7 +806,7 @@ func isTransientPageError(err error) bool {
 //
 // It returns nil when no live, user-facing target can be produced, so the caller
 // keeps its "no page yet" handling instead of hanging on a dead target.
-func resolveAttachPage(browser *rod.Browser, wsURL string, pages rod.Pages, logf func(string, ...interface{})) *rod.Page {
+func resolveAttachPage(browser *browserdriver.Browser, wsURL string, pages browserdriver.Pages, logf func(string, ...interface{})) *browserdriver.Page {
 	infos, err := listTargetsViaHTTP(wsURL)
 	if err != nil || len(infos) == 0 {
 		if err != nil {
@@ -786,7 +910,7 @@ func sameTabURL(a, b string) bool {
 // failed the liveness probe and serve exactly the chosen URL. Targets with a
 // different URL are left alone, and candidates that were never probed (because
 // a live tab was found first) are not in dead at all - so a live tab is safe.
-func pruneDeadSiblings(browser *rod.Browser, chosen *proto.TargetTargetInfo, dead []*proto.TargetTargetInfo, logf func(string, ...interface{})) {
+func pruneDeadSiblings(browser *browserdriver.Browser, chosen *proto.TargetTargetInfo, dead []*proto.TargetTargetInfo, logf func(string, ...interface{})) {
 	if chosen == nil {
 		return
 	}
@@ -808,8 +932,8 @@ func pruneDeadSiblings(browser *rod.Browser, chosen *proto.TargetTargetInfo, dea
 // legacyAttachPage is the pre-2026-10-10 page pick. It is only used when the
 // DevTools HTTP listing is unavailable, and keeps the old scaffold-aware
 // best-effort behaviour plus a single self-heal attempt.
-func legacyAttachPage(browser *rod.Browser, wsURL string, pages rod.Pages, logf func(string, ...interface{})) *rod.Page {
-	var page *rod.Page
+func legacyAttachPage(browser *browserdriver.Browser, wsURL string, pages browserdriver.Pages, logf func(string, ...interface{})) *browserdriver.Page {
+	var page *browserdriver.Page
 	if best, err := pickBestTargetPage(browser); err == nil && best != nil {
 		page = best.Context(context.Background())
 	} else if len(pages) == 0 {
@@ -841,7 +965,7 @@ const selfHealProbeTimeout = 4 * time.Second
 // recreateUnresponsivePage replaces the best user-facing tab with a fresh one.
 // It is the CDP-fallback entry point; the normal path goes through
 // recreateTargetTab directly.
-func recreateUnresponsivePage(browser *rod.Browser, wsURL string, logf func(string, ...interface{})) (*rod.Page, error) {
+func recreateUnresponsivePage(browser *browserdriver.Browser, wsURL string, logf func(string, ...interface{})) (*browserdriver.Page, error) {
 	infos, err := listTargetsViaHTTP(wsURL)
 	if err != nil {
 		return nil, fmt.Errorf("desktop: list targets for self-heal: %w", err)
@@ -866,7 +990,7 @@ func recreateUnresponsivePage(browser *rod.Browser, wsURL string, logf func(stri
 // HTTP and a freshly created tab is adopted. Refusing to recreate the daemon's
 // own scaffold page or any non-user page is what keeps this from navigating the
 // user somewhere unexpected.
-func recreateTargetTab(browser *rod.Browser, wsURL string, target *proto.TargetTargetInfo, logf func(string, ...interface{})) (*rod.Page, error) {
+func recreateTargetTab(browser *browserdriver.Browser, wsURL string, target *proto.TargetTargetInfo, logf func(string, ...interface{})) (*browserdriver.Page, error) {
 	if target == nil || strings.TrimSpace(target.URL) == "" {
 		return nil, errors.New("desktop: no target URL to recreate")
 	}
@@ -875,10 +999,24 @@ func recreateTargetTab(browser *rod.Browser, wsURL string, target *proto.TargetT
 	}
 
 	created := ""
-	if res, err := (proto.TargetCreateTarget{URL: target.URL}).Call(browser); err == nil && res != nil {
-		created = string(res.TargetID)
-	} else if err != nil {
-		logf("self-heal: create tab reported %v; checking whether it was created anyway\n", err)
+	// Reuse before create (28.10.2026): if a tab with the same URL already exists, adopt
+	// it instead of opening yet another copy. Chrome's tab restore after sleep leaves such
+	// duplicates behind, and creating on top of them is how 131 copies of one chat tab
+	// accumulated. findFreshDuplicate below only looked AFTER a create attempt.
+	if dup := findFreshDuplicate(wsURL, target); dup != "" {
+		logf("self-heal: reusing existing tab %s for %q instead of creating another\n", dup, target.URL)
+		created = dup
+	}
+	if created == "" {
+		if n, ok := pageTargetCount(wsURL); ok && n >= maxDesktopPageTargets {
+			return nil, fmt.Errorf("desktop: refusing to create another tab - %d page targets are open (limit %d); close tabs first",
+				n, maxDesktopPageTargets)
+		}
+		if res, err := (proto.TargetCreateTarget{URL: target.URL}).Call(browser); err == nil && res != nil {
+			created = string(res.TargetID)
+		} else if err != nil {
+			logf("self-heal: create tab reported %v; checking whether it was created anyway\n", err)
+		}
 	}
 	if created == "" {
 		created = findFreshDuplicate(wsURL, target)
@@ -905,6 +1043,27 @@ func recreateTargetTab(browser *rod.Browser, wsURL string, target *proto.TargetT
 	logf("self-heal: replaced tab %s -> %s\n", target.TargetID, created)
 	// Strip any inherited deadline so the caller gets a page that stays usable.
 	return page.Context(context.Background()), nil
+}
+
+// maxDesktopPageTargets caps how many page targets a profile may accumulate before the
+// self-heal refuses to open another one. A healthy desktop session needs a handful of
+// tabs; the 628-target profile of 28.10.2026 made every CDP attach time out.
+const maxDesktopPageTargets = 40
+
+// pageTargetCount returns the number of page-type targets. ok=false means the list could
+// not be read; callers then keep their old behaviour instead of guessing.
+func pageTargetCount(wsURL string) (int, bool) {
+	infos, err := listTargetsViaHTTP(wsURL)
+	if err != nil {
+		return 0, false
+	}
+	n := 0
+	for _, info := range infos {
+		if info != nil && info.Type == "page" {
+			n++
+		}
+	}
+	return n, true
 }
 
 // findFreshDuplicate looks for a tab that is not the original target and serves

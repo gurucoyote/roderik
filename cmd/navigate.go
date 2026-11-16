@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/go-rod/rod"
 	"github.com/spf13/cobra"
+	"roderik/internal/browserdriver"
 )
 
 func hasCurrentElement() bool {
@@ -48,7 +48,7 @@ var HeadCmd = &cobra.Command{
 	},
 }
 
-var elementList []*rod.Element
+var elementList []*browserdriver.Element
 var currentIndex int
 
 var SearchCmd = &cobra.Command{

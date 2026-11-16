@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
 	"roderik/internal/agent/protocol"
+	"roderik/internal/browserdriver"
 )
 
 // consoleEntry holds a single captured console message.
@@ -109,7 +109,7 @@ func (l *consoleEventLog) filterEntries(level, contains string, limit int, tail 
 }
 
 // consoleArgString extracts a string representation from a RuntimeRemoteObject.
-func consoleArgString(page *rod.Page, arg *proto.RuntimeRemoteObject) string {
+func consoleArgString(page *browserdriver.Page, arg *proto.RuntimeRemoteObject) string {
 	if arg == nil {
 		return "<nil>"
 	}
@@ -131,7 +131,7 @@ func consoleArgString(page *rod.Page, arg *proto.RuntimeRemoteObject) string {
 }
 
 // ensurePageConsoleEvents registers the console capture event listener.
-func ensurePageConsoleEvents(session *Session, page *rod.Page) {
+func ensurePageConsoleEvents(session *Session, page *browserdriver.Page) {
 	if session == nil || page == nil {
 		return
 	}

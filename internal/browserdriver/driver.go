@@ -40,23 +40,42 @@ type LaunchOptions struct {
 	ExtraArgs        []string
 }
 
-// chromeArgs returns the flag list handed to the launcher, in a fixed order so
+// chromeFlag is one launcher flag with its optional values. The launcher
+// rejects a name that carries an "=" inside, so name and value stay separate.
+type chromeFlag struct {
+	name   string
+	values []string
+}
+
+// chromeFlags returns the flag list handed to the launcher, in a fixed order so
 // it can be asserted in tests.
-func (o LaunchOptions) chromeArgs() []string {
-	args := []string{
-		"disable-web-security",
-		"disable-setuid-sandbox",
-		"no-sandbox",
-		"no-first-run=true",
-		"disable-gpu",
+func (o LaunchOptions) chromeFlags() []chromeFlag {
+	flags := []chromeFlag{
+		{name: "disable-web-security"},
+		{name: "disable-setuid-sandbox"},
+		{name: "no-sandbox"},
+		{name: "no-first-run", values: []string{"true"}},
+		{name: "disable-gpu"},
 	}
 	if dir := strings.TrimSpace(o.UserDataDir); dir != "" {
-		args = append(args, "user-data-dir="+dir)
+		flags = append(flags, chromeFlag{name: "user-data-dir", values: []string{dir}})
 	}
 	if o.IgnoreCertErrors {
-		args = append(args, "ignore-certificate-errors")
+		flags = append(flags, chromeFlag{name: "ignore-certificate-errors"})
 	}
-	return append(args, o.ExtraArgs...)
+	for _, extra := range o.ExtraArgs {
+		extra = strings.TrimSpace(extra)
+		if extra == "" {
+			continue
+		}
+		name, value, hasValue := strings.Cut(extra, "=")
+		flag := chromeFlag{name: name}
+		if hasValue {
+			flag.values = []string{value}
+		}
+		flags = append(flags, flag)
+	}
+	return flags
 }
 
 // Launch starts a browser process and connects to it.
@@ -71,8 +90,8 @@ func Launch(opts LaunchOptions) (*Browser, error) {
 	}
 
 	l := launcher.New().Bin(bin)
-	for _, arg := range opts.chromeArgs() {
-		l = l.Set(flags.Flag(arg))
+	for _, flag := range opts.chromeFlags() {
+		l = l.Set(flags.Flag(flag.name), flag.values...)
 	}
 	l = l.Headless(opts.Headless)
 

@@ -21,12 +21,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/go-rod/rod"
-	"github.com/go-rod/rod/lib/launcher"
 	"github.com/go-rod/rod/lib/proto"
-	"github.com/go-rod/stealth"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
+	"roderik/internal/browserdriver"
 
 	"roderik/internal/agent/safety"
 	"roderik/internal/desktop"
@@ -661,7 +659,7 @@ type pageIdentity struct {
 
 var (
 	pageEventMu   sync.Mutex
-	pageEventPage *rod.Page
+	pageEventPage *browserdriver.Page
 	pageEventID   pageIdentity
 )
 
@@ -744,7 +742,7 @@ func recordNetworkFailed(e *proto.NetworkLoadingFailed) {
 	}
 }
 
-func retrieveNetworkBody(page *rod.Page, entry *NetworkLogEntry) ([]byte, error) {
+func retrieveNetworkBody(page *browserdriver.Page, entry *NetworkLogEntry) ([]byte, error) {
 	if entry == nil {
 		return nil, fmt.Errorf("entry is nil")
 	}
@@ -792,9 +790,9 @@ func retrieveNetworkBody(page *rod.Page, entry *NetworkLogEntry) ([]byte, error)
 	return append([]byte(nil), body...), nil
 }
 
-var Browser *rod.Browser
-var Page *rod.Page
-var CurrentElement *rod.Element
+var Browser *browserdriver.Browser
+var Page *browserdriver.Page
+var CurrentElement *browserdriver.Element
 var Desktop bool // Indicates we have attached to a desktop Chrome instance
 var tempUserDataDir string
 var browserInitErr error
@@ -803,7 +801,7 @@ var desktopHostUsed string
 
 const defaultNavigationTimeout = 45 * time.Second
 
-var registerPageEvents = func(p *rod.Page) {
+var registerPageEvents = func(p *browserdriver.Page) {
 	p.EnableDomain(proto.NetworkEnable{})
 	go p.EachEvent(func(e *proto.NetworkRequestWillBeSent) {
 		msg := fmt.Sprintf("Request sent: %s", e.Request.URL)
@@ -863,7 +861,7 @@ var registerPageEvents = func(p *rod.Page) {
 	})()
 }
 
-func formatConsoleArgs(p *rod.Page, args []*proto.RuntimeRemoteObject) (string, error) {
+func formatConsoleArgs(p *browserdriver.Page, args []*proto.RuntimeRemoteObject) (string, error) {
 	if p == nil {
 		return "", fmt.Errorf("nil page")
 	}
@@ -878,7 +876,7 @@ func formatConsoleArgs(p *rod.Page, args []*proto.RuntimeRemoteObject) (string, 
 	return fmt.Sprint(values), nil
 }
 
-func ensurePageEventHandlers(p *rod.Page) {
+func ensurePageEventHandlers(p *browserdriver.Page) {
 	if p == nil {
 		return
 	}
@@ -901,14 +899,11 @@ func ensurePageEventHandlers(p *rod.Page) {
 	pageEventID = id
 }
 
-var newPageForBrowser = func(b *rod.Browser) (*rod.Page, error) {
+var newPageForBrowser = func(b *browserdriver.Browser) (*browserdriver.Page, error) {
 	if b == nil {
 		return nil, fmt.Errorf("browser is nil")
 	}
-	if Stealth {
-		return stealth.Page(b)
-	}
-	return b.Page(proto.TargetCreateTarget{URL: "about:blank"})
+	return browserdriver.NewPage(b, Stealth)
 }
 
 func ensurePageReady() error {
@@ -1087,7 +1082,7 @@ Top-level commands like duck/yttrans/screenshot/pdf remain available for direct 
 	},
 }
 
-func PrepareBrowser() (*rod.Browser, error) {
+func PrepareBrowser() (*browserdriver.Browser, error) {
 	baseUserDataDir, err := ensureUserDataRoot()
 	if err != nil {
 		return nil, err
@@ -1111,26 +1106,21 @@ func PrepareBrowser() (*rod.Browser, error) {
 	}
 
 	// Get the browser executable path
-	path, found := launcher.LookPath()
+	path, found := browserdriver.LookPath()
 	if !found {
 		return nil, fmt.Errorf("browser executable path not found")
 	}
 
-	launchWithProfile := func(profileDir string) (string, error) {
-		l := launcher.New().Bin(path).
-			Set("disable-web-security").
-			Set("disable-setuid-sandbox").
-			Set("no-sandbox").
-			Set("no-first-run", "true").
-			Set("disable-gpu").
-			Set("user-data-dir", profileDir)
-		if IgnoreCertErrors {
-			l.Set("ignore-certificate-errors")
-		}
-		return l.Headless(true).Launch()
+	launchWithProfile := func(profileDir string) (*browserdriver.Browser, error) {
+		return browserdriver.Launch(browserdriver.LaunchOptions{
+			Bin:              path,
+			UserDataDir:      profileDir,
+			Headless:         true,
+			IgnoreCertErrors: IgnoreCertErrors,
+		})
 	}
 
-	controlURL, err := launchWithProfile(userDataDir)
+	browser, err := launchWithProfile(userDataDir)
 	if err != nil && isProfileLockError(err) {
 		tempDir, mkErr := os.MkdirTemp(baseUserDataDir, "profile-")
 		if mkErr != nil {
@@ -1140,14 +1130,10 @@ func PrepareBrowser() (*rod.Browser, error) {
 		if Verbose {
 			fmt.Fprintf(os.Stderr, "falling back to temporary user data dir %s due to profile lock\n", tempUserDataDir)
 		}
-		controlURL, err = launchWithProfile(tempUserDataDir)
+		browser, err = launchWithProfile(tempUserDataDir)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to launch browser: %w", err)
-	}
-	browser := rod.New().ControlURL(controlURL)
-	if err := browser.Connect(); err != nil {
-		return nil, fmt.Errorf("failed to connect to browser: %w", err)
 	}
 
 	return browser, nil
@@ -1222,7 +1208,7 @@ func isValidURL(str string) bool {
 	return err == nil && u.Scheme != "" && u.Host != ""
 }
 
-func LoadURL(targetURL string) (*rod.Page, error) {
+func LoadURL(targetURL string) (*browserdriver.Page, error) {
 	// SSRF prevention: enforce in headless mode, warn in desktop mode.
 	// Desktop mode has a human in the loop, so we allow but warn.
 	enforce := !Desktop
@@ -1269,7 +1255,7 @@ func isNavigationAborted(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "net::ERR_ABORTED")
 }
 
-func pageReady(p *rod.Page) bool {
+func pageReady(p *browserdriver.Page) bool {
 	if p == nil {
 		return false
 	}
@@ -1294,7 +1280,7 @@ func prettyPrintJson(s string) string {
 	b, _ := json.MarshalIndent(i, "", "  ")
 	return string(b)
 }
-func ReportElement(el *rod.Element) {
+func ReportElement(el *browserdriver.Element) {
 	tag, err := el.Eval("() => this.tagName")
 	if err != nil {
 		fmt.Println("Error getting tag name:", err)
@@ -1319,7 +1305,7 @@ func ReportElement(el *rod.Element) {
 	fmt.Printf("%s, %d children, %s\n", tagName, childrenCount, limitedText)
 }
 
-func Box(el *rod.Element) error {
+func Box(el *browserdriver.Element) error {
 	shape, err := el.Shape()
 	if err != nil {
 		return err

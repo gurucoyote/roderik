@@ -4,33 +4,33 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/go-rod/rod"
+	"roderik/internal/browserdriver"
 )
 
 var summarizeElementFunc = summarizeElement
 
-var currentElementSelector = func(selector string) (*rod.Element, error) {
+var currentElementSelector = func(selector string) (*browserdriver.Element, error) {
 	if CurrentElement == nil {
 		return nil, fmt.Errorf("no current element to scope selector %q", selector)
 	}
 	return CurrentElement.Element(selector)
 }
 
-var pageSelector = func(selector string) (*rod.Element, error) {
+var pageSelector = func(selector string) (*browserdriver.Element, error) {
 	if Page == nil {
 		return nil, fmt.Errorf("no page loaded to resolve selector %q", selector)
 	}
 	return Page.Element(selector)
 }
 
-var childSelector = func(el *rod.Element) (*rod.Element, error) {
+var childSelector = func(el *browserdriver.Element) (*browserdriver.Element, error) {
 	if el == nil {
 		return nil, fmt.Errorf("no current element to resolve child")
 	}
 	return el.Element(":first-child")
 }
 
-var parentSelector = func(el *rod.Element) (*rod.Element, error) {
+var parentSelector = func(el *browserdriver.Element) (*browserdriver.Element, error) {
 	if el == nil {
 		return nil, fmt.Errorf("no current element to resolve parent")
 	}
@@ -141,7 +141,7 @@ func mcpElem(selector string) (string, error) {
 
 	index := indexOfElement(matches, target)
 	if index == -1 {
-		matches = append([]*rod.Element{target}, matches...)
+		matches = append([]*browserdriver.Element{target}, matches...)
 		index = 0
 	}
 	CurrentElement = target
@@ -216,7 +216,7 @@ func selectElementAt(idx int) (string, error) {
 	return formatCurrentFocus(len(elementList)), nil
 }
 
-func indexOfElement(list []*rod.Element, target *rod.Element) int {
+func indexOfElement(list []*browserdriver.Element, target *browserdriver.Element) int {
 	for i, el := range list {
 		if el == target {
 			return i
@@ -225,7 +225,7 @@ func indexOfElement(list []*rod.Element, target *rod.Element) int {
 	return -1
 }
 
-func formatElementListResponse(header string, elements []*rod.Element, focus int) string {
+func formatElementListResponse(header string, elements []*browserdriver.Element, focus int) string {
 	var b strings.Builder
 	b.WriteString(header)
 	b.WriteString("\n")
@@ -248,7 +248,7 @@ func formatElementListResponse(header string, elements []*rod.Element, focus int
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-func summarizeElement(el *rod.Element) string {
+func summarizeElement(el *browserdriver.Element) string {
 	if el == nil {
 		return "(no element)"
 	}
@@ -285,7 +285,7 @@ func summarizeElement(el *rod.Element) string {
 	return strings.Join(parts, " ")
 }
 
-func safeEvalAttr(el *rod.Element, body string) (string, error) {
+func safeEvalAttr(el *browserdriver.Element, body string) (string, error) {
 	val, err := el.Eval(fmt.Sprintf("() => { %s }", body))
 	if err != nil {
 		return "", err

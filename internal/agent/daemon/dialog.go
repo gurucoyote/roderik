@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
 	"roderik/internal/agent/protocol"
+	"roderik/internal/browserdriver"
 )
 
 // dialogEntry captures a single JavaScript dialog event (alert/confirm/prompt).
@@ -139,7 +139,7 @@ type dialogRespondRequest struct {
 // ensurePageDialogEvents registers a dialog handler that records dialogs in the
 // session's ring-buffer and responds based on the dialog policy. The "block" mode
 // makes dialogs wait for a programmatic response via dialog_respond.
-func ensurePageDialogEvents(session *Session, page *rod.Page) {
+func ensurePageDialogEvents(session *Session, page *browserdriver.Page) {
 	if session == nil || page == nil {
 		return
 	}

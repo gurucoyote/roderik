@@ -6,8 +6,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/go-rod/rod"
 	"github.com/spf13/cobra"
+	"roderik/internal/browserdriver"
 )
 
 var ClickCmd = &cobra.Command{
@@ -116,7 +116,7 @@ func resolveURL(base, href string) (string, error) {
 	return baseURL.ResolveReference(u).String(), nil
 }
 
-func setValueViaJS(el *rod.Element, value string) bool {
+func setValueViaJS(el *browserdriver.Element, value string) bool {
 	if el == nil {
 		return false
 	}

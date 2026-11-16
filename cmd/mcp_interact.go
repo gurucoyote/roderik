@@ -5,21 +5,21 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
+	"roderik/internal/browserdriver"
 )
 
 var (
-	clickElementFunc = func(el *rod.Element) error {
+	clickElementFunc = func(el *browserdriver.Element) error {
 		return el.Click(proto.InputMouseButtonLeft, 1)
 	}
 	clickFallbackFunc = func(err error) bool {
 		return navigateViaHrefFallback(err)
 	}
-	typeInputFunc = func(el *rod.Element, text string) error {
+	typeInputFunc = func(el *browserdriver.Element, text string) error {
 		return el.Timeout(2 * time.Second).Input(text)
 	}
-	setValueFunc = func(el *rod.Element, text string) bool {
+	setValueFunc = func(el *browserdriver.Element, text string) bool {
 		return setValueViaJS(el, text)
 	}
 )

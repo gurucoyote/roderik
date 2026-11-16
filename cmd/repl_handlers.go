@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
 	"github.com/spf13/pflag"
 	"roderik/internal/ai/profile"
+	"roderik/internal/browserdriver"
 )
 
 type aiOptions struct {
@@ -131,7 +131,7 @@ func replFind(args []string) error {
     `
 
 	// filter for those whose own text nodes include our substring
-	var matches []*rod.Element
+	var matches []*browserdriver.Element
 	for _, el := range all {
 		rv, err := el.Eval(ownTextJS)
 		if err != nil {

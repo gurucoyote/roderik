@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/chzyer/readline"
-	"github.com/go-rod/rod"
+	"roderik/internal/browserdriver"
 )
 
 func RunREPL() error {
@@ -63,7 +63,7 @@ func executeREPLCommand(args []string) error {
 	return nil
 }
 
-var replPrepareBrowserFunc = func() (*rod.Browser, error) {
+var replPrepareBrowserFunc = func() (*browserdriver.Browser, error) {
 	return prepareBrowserFunc()
 }
 
