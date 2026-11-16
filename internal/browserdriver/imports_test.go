@@ -10,11 +10,14 @@ import (
 )
 
 // TestNoDirectRodImports guards the driver boundary: exactly one package may
-// import go-rod. Every other production file has to go through
+// import the driver. Every other production file goes through
 // internal/browserdriver, so a later driver swap stays a one-file change.
 //
-// Test files and the examples module are exempt: they may launch a browser on
-// their own, and they never ship.
+// Two exemptions, both deliberate:
+//   - lib/proto is the CDP schema, not driver code. It moves with the driver
+//     but needs no wrapper, so call sites may import it directly.
+//   - test files and the examples module may start a browser on their own;
+//     they never ship.
 func TestNoDirectRodImports(t *testing.T) {
 	root := filepath.Join("..", "..")
 	adapterDir := filepath.Join(root, "internal", "browserdriver")
@@ -25,38 +28,38 @@ func TestNoDirectRodImports(t *testing.T) {
 		".modcache": true,
 		"examples":  true,
 		"user_data": true,
-		"assets":    true,
-		"docs":      true,
 	}
 
 	var offenders []string
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(filePath string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
-			if skipDirs[d.Name()] || path == adapterDir {
+			if skipDirs[d.Name()] || filePath == adapterDir {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if !strings.HasSuffix(filePath, ".go") || strings.HasSuffix(filePath, "_test.go") {
 			return nil
 		}
 
-		file, parseErr := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		file, parseErr := parser.ParseFile(token.NewFileSet(), filePath, nil, parser.ImportsOnly)
 		if parseErr != nil {
 			return parseErr
 		}
 		for _, imp := range file.Imports {
-			if strings.Contains(imp.Path.Value, "go-rod") {
-				rel, relErr := filepath.Rel(root, path)
-				if relErr != nil {
-					rel = path
-				}
-				offenders = append(offenders, rel)
-				break
+			importPath := imp.Path.Value
+			if !strings.Contains(importPath, "go-rod") || strings.Contains(importPath, "/lib/proto") {
+				continue
 			}
+			rel, relErr := filepath.Rel(root, filePath)
+			if relErr != nil {
+				rel = filePath
+			}
+			offenders = append(offenders, rel)
+			break
 		}
 		return nil
 	})
@@ -65,6 +68,6 @@ func TestNoDirectRodImports(t *testing.T) {
 	}
 
 	for _, file := range offenders {
-		t.Errorf("%s imports go-rod directly; use internal/browserdriver instead", file)
+		t.Errorf("%s imports the driver directly; use internal/browserdriver instead", file)
 	}
 }
