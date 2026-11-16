@@ -1,6 +1,31 @@
 # Handoff: Stufe 3 des Browser-Treiber-Umzugs
 
-Für eine frische Sitzung. Stand 2026-11-16, Ende Stufe 2. Sprache: Deutsch in
+## Stand nach der Sitzung vom 2026-11-16 (abends)
+
+Stufe 3 ist abgearbeitet. Commits dieser Sitzung: e2c645e (roderik-zto),
+f880f0e (roderik-4jy), e5c0486 (5ad zu, njp angelegt), 484cd39 (roderik-5jm).
+
+- roderik-zto: internal/browserdriver/version.go loggt einmalig, wenn die
+  Browserversion ausserhalb des Fensters aus dem wand-Pin liegt (heute 152..155).
+  Beleg docs/notes/browser-driver-pins.md mit der Upgrade-Routine.
+  Befund: das lokale Alpine-Chromium ist 144, also selbst unter dem Fenster.
+- roderik-4jy: Zaehler fuer Rebind-Versuche/-Erfolge, Delta pro Request als
+  Feld rebound=V/E in der bestehenden request-end-Zeile. Ruhiger Desktop-Lauf
+  ergab 0/0. Beleg docs/notes/2026-11-16-rebound-messung.md.
+- roderik-5ad: ohne Code geschlossen, weil die Messung keinen Rueckbau traegt.
+- roderik-5jm: ohne Code geschlossen, weil die Annahme widerlegt ist: Abfragen
+  ueberleben eine Navigation in wand rc.4. Vier Browser-Tests hinter dem Gate
+  bleiben im Baum. Beleg docs/notes/2026-11-16-js-helper-probe.md.
+- Neu angelegt: roderik-njp (rebound unter gestoertem Kontext messen),
+  roderik-stw (unbekanntes Subkommando startet einen Browser und laedt das
+  Wort als URL).
+
+Naechster Schritt: roderik-njp, danach eine Entscheidung ueber eine etwaige
+Vereinfachung der rebound-Logik auf Basis dieser Zahl.
+
+---
+
+Fuer eine frische Sitzung. Stand 2026-11-16, Ende Stufe 2. Sprache: Deutsch in
 Antworten und Dokumenten, englisch in Code und Kommentaren.
 
 ## Auftrag für die nächste Sitzung
