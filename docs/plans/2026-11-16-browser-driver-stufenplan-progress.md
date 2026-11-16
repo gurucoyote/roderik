@@ -90,8 +90,8 @@ Stufe 2 ist damit vollständig abgeschlossen.
 
 ## Nächster Task
 
-Stufe 3 ist bis auf eine Messung abgearbeitet. Offen ist roderik-njp
-(rebound unter gestoertem Kontext messen) - ohne diese Zahl bleibt jede
-Vereinfachung der rebound-Logik eine Annahme, und roderik-5ad wurde genau
-deshalb ohne Code geschlossen. Dazu offen: roderik-stw (unbekanntes
-Subkommando startet einen Browser).
+Stufe 3 ist abgearbeitet. Offen ist roderik-njp (rebound unter gestoertem
+Kontext messen): erster Versuch mit drei Stoerungen ohne einen einzigen
+Rebind, Beleg docs/notes/2026-11-16-rebound-stoerung.md. Naechster Schritt
+dort ist ein roher CDP-Client, der mitten in einer Anfrage navigiert. Dazu
+erledigt: roderik-stw (unbekanntes Subkommando startet keinen Browser mehr).
