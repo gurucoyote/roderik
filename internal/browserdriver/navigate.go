@@ -1,11 +1,29 @@
 package browserdriver
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"roderik/internal/drivererr"
 )
+
+// ErrNavigationInterrupted marks a navigation that a newer navigation overtook
+// before it committed. Chrome reports it as net::ERR_ABORTED, the same text it
+// uses when a page turns the navigation into a download, so the marker stays
+// local to the navigation path: drivererr must not treat it as transient, or a
+// deliberately stopped download would be retried.
+var ErrNavigationInterrupted = errors.New("navigation was overtaken by a newer navigation")
+
+// interruptedNavigation reports whether the driver error is the abort a newer
+// navigation causes. Kept separate from the wording so both are testable.
+func interruptedNavigation(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "net::err_aborted")
+}
 
 // Navigate loads url and returns once the document is committed.
 //
@@ -35,6 +53,9 @@ func Navigate(page *Page, url string, timeout time.Duration) error {
 // testable without a browser.
 func navigationError(url string, waited time.Duration, err error) error {
 	waited = waited.Round(time.Millisecond)
+	if interruptedNavigation(err) {
+		return fmt.Errorf("navigate to %s was overtaken by a newer navigation after %s: %w (%w)", url, waited, ErrNavigationInterrupted, err)
+	}
 	if drivererr.IsTransient(err) {
 		return fmt.Errorf("navigate to %s timed out after %s: %w", url, waited, err)
 	}

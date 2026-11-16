@@ -89,3 +89,14 @@ dem Pin. Beim Attach erscheint deshalb dieselbe `[driver]`-Zeile. Die im
 Desktop-Test benutzten Domänen verhalten sich unverändert; belegt in
 `docs/notes/2026-11-16-desktop-attach-wand.md`. Solange der Pin 155 ist, gilt
 das nur für die geprüften Pfade, nicht als Zusage für alle Domänen.
+
+## Lokales Chromium unter dem Fenster (Entscheidung 2026-11-16)
+
+Das geprüfte lokale Chromium ist 144, der Pin ist 155, das Fenster 152 bis 155.
+Damit läuft die Smoke-Suite auf einem Browser, den die Bibliothek nicht testet.
+
+Bewusste Entscheidung: so lassen, nicht anheben. Ein Upgrade auf Alpine 3.16
+ist ein eigenes Risiko, und der Fall, der wirklich zählt, ist der Desktop-Anhang
+an Chrome 157, also über dem Pin statt vier Milestones darunter. Ein Linux-
+Chromium-Upgrade bekommt ein eigenes Ticket, wenn einer der Tests dabei
+auffällig wird; bis dahin ist dieser Absatz der Beleg, dass es gesehen wurde.

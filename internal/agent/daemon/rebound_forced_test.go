@@ -29,13 +29,47 @@ import (
 // attempt a few times and fails only when no attempt reaches the arm at all.
 //
 // Gate: RODERIK_RUN_BROWSER_TESTS=1.
-func TestForcedReboundDuringEvaluate(t *testing.T) {
-	if os.Getenv("RODERIK_RUN_BROWSER_TESTS") != "1" {
-		t.Skip("set RODERIK_RUN_BROWSER_TESTS=1 to run browser tests")
-	}
+// forcedBrowser launches a browser whose profile survives Chromium's shutdown
+// for a moment: t.TempDir() removes too early and the cleanup fails with
+// "directory not empty", which looks like a product error and is not.
+func forcedBrowser(t *testing.T) (*browserdriver.Browser, *browserdriver.Page) {
+	t.Helper()
 	bin, found := browserdriver.LookPath()
 	if !found {
 		t.Skip("no browser available")
+	}
+	profileDir, err := os.MkdirTemp("", "roderik-forced-")
+	if err != nil {
+		t.Fatalf("profile dir: %v", err)
+	}
+	browser, err := browserdriver.Launch(browserdriver.LaunchOptions{
+		Bin:         bin,
+		UserDataDir: profileDir,
+		Headless:    true,
+	})
+	if err != nil {
+		t.Fatalf("launch: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = browser.Close()
+		for i := 0; i < 20; i++ {
+			if err := os.RemoveAll(profileDir); err == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Logf("profile dir still busy: %s", profileDir)
+	})
+	page, err := browserdriver.NewPage(browser, false)
+	if err != nil {
+		t.Fatalf("new page: %v", err)
+	}
+	return browser, page
+}
+
+func TestForcedReboundDuringEvaluate(t *testing.T) {
+	if os.Getenv("RODERIK_RUN_BROWSER_TESTS") != "1" {
+		t.Skip("set RODERIK_RUN_BROWSER_TESTS=1 to run browser tests")
 	}
 
 	pageHTML := `<!doctype html><html><body><h1>page</h1><a href="#x">link</a></body></html>`
@@ -45,20 +79,8 @@ func TestForcedReboundDuringEvaluate(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	browser, err := browserdriver.Launch(browserdriver.LaunchOptions{
-		Bin:         bin,
-		UserDataDir: t.TempDir(),
-		Headless:    true,
-	})
-	if err != nil {
-		t.Fatalf("launch: %v", err)
-	}
-	t.Cleanup(func() { _ = browser.Close() })
+	browser, page := forcedBrowser(t)
 
-	page, err := browserdriver.NewPage(browser, false)
-	if err != nil {
-		t.Fatalf("new page: %v", err)
-	}
 	if err := browserdriver.Navigate(page, srv.URL+"/start", 15*time.Second); err != nil {
 		t.Fatalf("navigate to start: %v", err)
 	}
@@ -113,4 +135,78 @@ func TestForcedReboundDuringEvaluate(t *testing.T) {
 	// The interruption is a race inside Chrome: the navigation has to commit while
 	// the script still runs. When it does not land, this run measured nothing.
 	t.Skipf("the forced navigation did not land inside the request in %d attempts (last response: %+v)", attempts, lastResp)
+}
+
+// Same disruption for the open path: while the daemon navigates to a slow page,
+// a newer navigation takes the target away. roderik-psp decided that this case
+// must rebind and retry instead of handing the caller net::ERR_ABORTED.
+//
+// Gate: RODERIK_RUN_BROWSER_TESTS=1.
+func TestForcedReboundDuringOpen(t *testing.T) {
+	if os.Getenv("RODERIK_RUN_BROWSER_TESTS") != "1" {
+		t.Skip("set RODERIK_RUN_BROWSER_TESTS=1 to run browser tests")
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if r.URL.Path == "/slow" {
+			time.Sleep(1500 * time.Millisecond)
+		}
+		_, _ = w.Write([]byte(`<!doctype html><html><body><h1>page</h1></body></html>`))
+	}))
+	t.Cleanup(srv.Close)
+
+	browser, page := forcedBrowser(t)
+
+	if err := browserdriver.Navigate(page, srv.URL+"/start", 15*time.Second); err != nil {
+		t.Fatalf("navigate to start: %v", err)
+	}
+
+	session := NewSession()
+	session.mu.Lock()
+	session.Browser = browser
+	session.Page = page
+	session.mu.Unlock()
+
+	params, err := json.Marshal(map[string]string{"url": srv.URL + "/slow"})
+	if err != nil {
+		t.Fatalf("marshal params: %v", err)
+	}
+
+	const runs = 5
+	var lastResp protocol.Response
+	for i := 0; i < runs; i++ {
+		beforeAttempts, _ := session.reboundTotals()
+		req := protocol.Request{Version: protocol.Version, ID: "forced-open", Action: "open", Params: params}
+
+		var wg sync.WaitGroup
+		wg.Add(1)
+		var resp protocol.Response
+		go func() {
+			defer wg.Done()
+			resp = handleOpen(context.Background(), req, session, Config{Desktop: true})
+		}()
+
+		time.Sleep(400 * time.Millisecond)
+		if _, navErr := (proto.PageNavigate{URL: fmt.Sprintf("%s/taken%d", srv.URL, i)}).Call(page); navErr != nil {
+			t.Logf("raw navigation returned %v", navErr)
+		}
+
+		wg.Wait()
+		lastResp = resp
+
+		fired, successes := session.reboundTotals()
+		ok := resp.Success != nil && *resp.Success
+		t.Logf("run %d: rebound attempts=%d successes=%d ok=%v err=%v", i+1, fired, successes, ok, resp.Error)
+		if fired > beforeAttempts {
+			if successes == 0 {
+				t.Fatalf("run %d: the rebound arm fired but never re-bound the page", i+1)
+			}
+			if !ok {
+				t.Fatalf("run %d: the request did not recover after the rebound: %+v", i+1, resp)
+			}
+			return
+		}
+	}
+	t.Skipf("the overtaking navigation did not land inside the request in %d attempts (last error: %s)", runs, lastResp.Error)
 }

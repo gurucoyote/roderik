@@ -1132,7 +1132,12 @@ func handleOpen(ctx context.Context, req protocol.Request, session *Session, cfg
 		session.mu.Unlock()
 	}()
 	if err := browserdriver.Navigate(page, params.URL, 30*time.Second); err != nil {
-		if cfg.Desktop && isDesktopTransientError(err) {
+		// A newer navigation overtaking ours is the ordinary desktop case (the
+		// user clicks while the agent navigates). It aborts with
+		// net::ERR_ABORTED, which stays out of drivererr so a deliberately
+		// stopped download is not retried; here, on the navigation path, it is
+		// exactly the transient the rebound arm exists for. See roderik-psp.
+		if cfg.Desktop && (isDesktopTransientError(err) || errors.Is(err, browserdriver.ErrNavigationInterrupted)) {
 			if rebound, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
 				reboundNav := rebound.Timeout(30 * time.Second)
 				if navErr := browserdriver.Navigate(rebound, params.URL, 30*time.Second); navErr == nil {

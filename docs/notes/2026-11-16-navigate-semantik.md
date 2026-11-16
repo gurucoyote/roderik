@@ -46,3 +46,34 @@ RODERIK_RUN_BROWSER_TESTS=1 TMPDIR=/tmp go test ./... -count=3
   dort derselbe, ein zweiter Beleg fehlt.
 - Ein echter Netzwerk-Timeout gegen eine externe Seite wurde nicht gemessen,
   nur der lokale Langsam-Server.
+
+## Überholte Navigation (roderik-psp)
+
+Gemessen mit dem Stör-Harness aus roderik-njp (echtes Chromium 144, Desktop-
+Modus, rohe CDP-Navigation mitten in der Anfrage):
+
+```
+open: navigate: navigate to http://127.0.0.1:PORT/slow failed after 342ms:
+navigation failed: net::ERR_ABORTED
+```
+
+Vorher: `rebound=0/0`, kein Rebind, der Fehler ging an den Aufrufer. In fünf
+von fünf Läufen reproduzierbar.
+
+Entscheidung: lokal klassifizieren, nicht global.
+
+- `browserdriver.ErrNavigationInterrupted` markiert diese Navigation, und
+  `errors.Is` auf dem Fehler aus `Navigate` sagt es dem Aufrufer.
+- `drivererr` bleibt unverändert: dieselbe Meldung entsteht auch, wenn eine
+  Seite die Navigation in einen Download umlenkt, und ein Retry würde dann
+  eine bewusst gestoppte Aktion wiederholen. Der Test
+  `TestOvertakenNavigationStaysOutOfGlobalTransientList` hält das fest.
+- `handleOpen` nimmt den Marker nur an der Navigate-Stelle an, dort aber auch
+  nur im Desktop-Modus. Danach greift derselbe Rebind-Arm wie bei den übrigen
+  transienten Fehlern.
+
+Belege: `TestNavigationErrorMarksOvertakenNavigation` (reine Klassifikation,
+rot gesehen mit `interruptedNavigation` als Platzhalter, der immer false gibt),
+`TestNavigateOvertakenByNewerNavigationIsMarked` (echter Browser, zwei
+Navigationen auf denselben Target) und `TestForcedReboundDuringOpen` (Daemon
+erholt sich, `rebound=1/1`, dreimal hintereinander grün).
