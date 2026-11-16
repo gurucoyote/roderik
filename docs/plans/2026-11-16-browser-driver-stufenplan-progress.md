@@ -59,7 +59,10 @@ Stufe 2 ist damit vollständig abgeschlossen.
       keinen Rueckbau (0/0 im ruhigen Lauf, kein Pfad als nie eintretend
       belegt). Die fehlende zweite Messung unter gestoertem Kontext liegt als
       roderik-njp vor.
-- [ ] roderik-5jm JS-Helper
+- [x] roderik-5jm JS-Helper - Annahme widerlegt, ohne Umbau geschlossen:
+      queryElements und der Helper-Pfad ueberleben in wand rc.4 eine
+      Navigation. Vier Browser-Tests hinter RODERIK_RUN_BROWSER_TESTS=1
+      bleiben als Regressionsschutz. Beleg: docs/notes/2026-11-16-js-helper-probe.md.
 
 ## Build-Status
 
@@ -87,8 +90,8 @@ Stufe 2 ist damit vollständig abgeschlossen.
 
 ## Nächster Task
 
-roderik-5ad (rebound-Logik vereinfachen) haengt an der Messung und ist jetzt
-frei, aber die Messung traegt keinen Rueckbau: im ruhigen Desktop-Lauf 0/0,
-headless grundsaetzlich toter Code. Vor dem Bauen ist ein bewusst gestoerter
-Lauf noetig (Kontextverlust waehrend einer Aktion), sonst wird 5ad mit dieser
-Begruendung ohne Code geschlossen.
+Stufe 3 ist bis auf eine Messung abgearbeitet. Offen ist roderik-njp
+(rebound unter gestoertem Kontext messen) - ohne diese Zahl bleibt jede
+Vereinfachung der rebound-Logik eine Annahme, und roderik-5ad wurde genau
+deshalb ohne Code geschlossen. Dazu offen: roderik-stw (unbekanntes
+Subkommando startet einen Browser).
