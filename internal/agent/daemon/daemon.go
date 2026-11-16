@@ -1099,11 +1099,11 @@ func handleOpen(ctx context.Context, req protocol.Request, session *Session, cfg
 		session.Page = nav.CancelTimeout()
 		session.mu.Unlock()
 	}()
-	if err := nav.Navigate(params.URL); err != nil {
+	if err := browserdriver.Navigate(page, params.URL, 30*time.Second); err != nil {
 		if cfg.Desktop && isDesktopTransientError(err) {
 			if rebound, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
 				reboundNav := rebound.Timeout(30 * time.Second)
-				if navErr := reboundNav.Navigate(params.URL); navErr == nil {
+				if navErr := browserdriver.Navigate(rebound, params.URL, 30*time.Second); navErr == nil {
 					if loadErr := reboundNav.WaitLoad(); loadErr == nil {
 						session.mu.Lock()
 						session.Page = reboundNav.CancelTimeout()
@@ -1126,7 +1126,7 @@ func handleOpen(ctx context.Context, req protocol.Request, session *Session, cfg
 		if cfg.Desktop && isDesktopTransientError(err) {
 			if rebound, reboundErr := reboundDesktopPage(ctx, session, cfg); reboundErr == nil {
 				reboundNav := rebound.Timeout(30 * time.Second)
-				if navErr := reboundNav.Navigate(params.URL); navErr == nil {
+				if navErr := browserdriver.Navigate(rebound, params.URL, 30*time.Second); navErr == nil {
 					if loadErr := reboundNav.WaitLoad(); loadErr == nil {
 						session.mu.Lock()
 						session.Page = reboundNav.CancelTimeout()

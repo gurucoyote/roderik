@@ -1226,7 +1226,7 @@ func LoadURL(targetURL string) (*browserdriver.Page, error) {
 		Page = navCtx.CancelTimeout()
 	}()
 
-	if err := navCtx.Navigate(targetURL); err != nil {
+	if err := browserdriver.Navigate(Page, targetURL, defaultNavigationTimeout); err != nil {
 		if !isNavigationAborted(err) {
 			return nil, fmt.Errorf("navigate to %s failed: %w", targetURL, err)
 		}
