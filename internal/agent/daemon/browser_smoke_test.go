@@ -161,6 +161,31 @@ func TestBrowserSmoke(t *testing.T) {
 		}
 	})
 
+	t.Run("stealth", func(t *testing.T) {
+		page, err := browserdriver.NewPage(b, true)
+		if err != nil {
+			t.Fatalf("new stealth page: %v", err)
+		}
+		t.Cleanup(func() { _ = page.Close() })
+		if err := page.Navigate(srv.URL); err != nil {
+			t.Fatalf("navigate: %v", err)
+		}
+		if err := page.Timeout(20 * time.Second).WaitLoad(); err != nil {
+			t.Fatalf("wait load: %v", err)
+		}
+		res, err := page.Eval(`() => ({webdriver: navigator.webdriver, chrome: typeof window.chrome})`)
+		if err != nil {
+			t.Fatalf("eval: %v", err)
+		}
+		got := res.Value.Map()
+		if v, ok := got["webdriver"]; ok && v.Str() != "" {
+			t.Errorf("navigator.webdriver = %q, want undefined", v.Str())
+		}
+		if got["chrome"].Str() != "object" {
+			t.Errorf("typeof window.chrome = %q, want object", got["chrome"].Str())
+		}
+	})
+
 	t.Run("network-events", func(t *testing.T) {
 		page := smokePage(t, b, srv.URL)
 		if err := (proto.NetworkEnable{}).Call(page); err != nil {
