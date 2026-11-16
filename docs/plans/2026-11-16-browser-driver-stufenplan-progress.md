@@ -55,7 +55,10 @@ Stufe 2 ist damit vollständig abgeschlossen.
       Echter Lauf: eigene Session am Desktop-Chrome 157, Messenger, 3x
       snapshot + 2x evaluate, ueberall rebound=0/0. Beleg:
       docs/notes/2026-11-16-rebound-messung.md.
-- [ ] roderik-5ad rebound bauen
+- [x] roderik-5ad rebound bauen - ohne Code geschlossen: die Messung traegt
+      keinen Rueckbau (0/0 im ruhigen Lauf, kein Pfad als nie eintretend
+      belegt). Die fehlende zweite Messung unter gestoertem Kontext liegt als
+      roderik-njp vor.
 - [ ] roderik-5jm JS-Helper
 
 ## Build-Status
