@@ -90,8 +90,9 @@ Stufe 2 ist damit vollständig abgeschlossen.
 
 ## Nächster Task
 
-Stufe 3 ist abgearbeitet. Offen ist roderik-njp (rebound unter gestoertem
-Kontext messen): erster Versuch mit drei Stoerungen ohne einen einzigen
-Rebind, Beleg docs/notes/2026-11-16-rebound-stoerung.md. Naechster Schritt
-dort ist ein roher CDP-Client, der mitten in einer Anfrage navigiert. Dazu
-erledigt: roderik-stw (unbekanntes Subkommando startet keinen Browser mehr).
+roderik-njp ist teilweise gemessen: der Rebind-Arm in handleEvaluate feuert
+unter erzwungener Navigation und ist tragend (rebound=1/1, Anfrage erholt
+sich), ein pauschaler Rückbau der rebound-Logik ist damit ausgeschlossen. Die
+übrigen 16 Aufrufstellen sind ungemessen. Offen ausserdem: roderik-psp
+(ERR_ABORTED gilt nicht als transient) und die Verbreiterung des Harness in
+roderik-njp.

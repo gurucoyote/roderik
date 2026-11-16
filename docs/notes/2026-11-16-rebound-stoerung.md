@@ -69,3 +69,59 @@ der Daemon `using Windows user-data-dir = C:\Users\<name>\AppData\Local\Google\C
 also Windows-Basis plus Linux-Pfad. Der Anhang funktioniert trotzdem, weil er
 danach den Debug-Port direkt probiert. Fuer den Testaufbau stoert es nicht; wer
 den Desktop-Modus je mit Linux-Pfaden fahren will, sollte es nachziehen.
+
+## Zweiter Versuch: erzwungene Navigation mitten in der Anfrage
+
+Nach dem ersten Versuch (oben) blieb offen, ob die Arme ueberhaupt erreichbar
+sind. Der zweite Versuch schiebt die Stoerung mit roher CDP weiter: der Test
+`TestForcedReboundDuringEvaluate` (internal/agent/daemon, Gate
+RODERIK_RUN_BROWSER_TESTS=1) startet einen httptest-Server, startet Chromium,
+bindet Browser und Page direkt in eine Session mit `Config{Desktop: true}`,
+laesst `handleEvaluate` einen Script mit rund 2,5 s Renderer-Zeit laufen und
+schickt 400 ms spaeter eine eigene `Page.navigate`-Anfrage auf denselben
+Target. Diese Anfrage geht am Daemon vorbei, seine Guards sehen sie nicht.
+
+Ergebnis, sechs Laeufe (zweimal -count=3):
+
+```
+run 1: rebound attempts=1 successes=1 ok=true
+--- PASS: TestForcedReboundDuringEvaluate (6.7s .. 7.8s)
+```
+
+Das heisst:
+
+- Der Rebind-Arm in `handleEvaluate` ist erreichbar, feuert genau einmal und
+  bindet die Seite neu.
+- Die Anfrage erholt sich: der Retry laeuft auf der frischen Seite und liefert
+  `result: "done"`. Ohne den Rebind waere der Aufruf mit einem transienten
+  Fehler beim Aufrufer gelandet.
+- Damit ist mindestens eine der 18 Aufrufstellen nachweislich tragend. Ein
+  pauschaler Rueckbau der rebound-Logik ist ausgeschlossen.
+
+Der Test ist ein Rennen gegen den Renderer: landet die Navigation zu frueh
+(vor dem Script) oder zu spaet (nach seinem Ende), feuert nichts. Deshalb
+versucht er es bis zu fuenfmal, protokolliert jeden Lauf und ueberspringt sich,
+wenn die Stoerung nicht landet, statt rot zu werden. Mit 400 ms Vorlauf landete
+sie in sechs von sechs Laeufen.
+
+### Befund am open-Pfad
+
+Dieselbe Stoerung gegen `handleOpen` (Navigation auf eine langsame Seite,
+dann eine zweite Navigation hinein) liefert:
+
+```
+open: navigate: navigate to http://127.0.0.1:PORT/slow failed after 265ms:
+navigation failed: net::ERR_ABORTED
+```
+
+`ERR_ABORTED` steht nicht in `internal/drivererr`, gilt also nicht als
+transient: kein Rebind, der Fehler geht an den Aufrufer. Das ist der
+alltagsnaechste Fall (jemand klickt, waehrend der Agent navigiert) und
+verdient eine eigene Entscheidung, nicht stillschweigend eine Aenderung.
+
+### Grenze dieses zweiten Versuchs
+
+Gemessen gegen Chromium 144, headless, im Desktop-Modus einer In-Process-Session.
+Die uebrigen 16 Aufrufstellen (click, fill, press, snapshot, content, ...) sind
+weiterhin nicht gemessen: fuer jede braucht es eine eigene Stoerung, die den
+Kontext genau waehrend dieser Aktion toetet.
