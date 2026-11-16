@@ -121,6 +121,35 @@ type Session struct {
 	pageEventMu   sync.Mutex
 	// Detect-changes fingerprint for change detection between actions
 	lastFingerprint map[string]any
+	// Rebound counters: how often the daemon dropped the page binding and how
+	// often the fresh page came back. Lifetime of the session; the request end
+	// log reports the delta so a whole run adds up to a number.
+	reboundAttempts  int
+	reboundSuccesses int
+}
+
+// recordRebound counts one page rebind attempt and, when err is nil, its
+// success.
+func (s *Session) recordRebound(err error) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.reboundAttempts++
+	if err == nil {
+		s.reboundSuccesses++
+	}
+	s.mu.Unlock()
+}
+
+// reboundTotals returns the session's cumulative rebind attempts and successes.
+func (s *Session) reboundTotals() (attempts, successes int) {
+	if s == nil {
+		return 0, 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reboundAttempts, s.reboundSuccesses
 }
 
 type Server struct {
@@ -578,6 +607,7 @@ func DispatchRequestUnlocked(ctx context.Context, session *Session, cfg Config, 
 
 func dispatchRequestWithTrace(ctx context.Context, req protocol.Request, session *Session, cfg Config, server *Server) (resp protocol.Response) {
 	start := time.Now()
+	baseAttempts, baseSuccesses := session.reboundTotals()
 	log.Printf("[AGENT] request start id=%q action=%q desktop=%t", req.ID, req.Action, cfg.Desktop)
 	defer func() {
 		if rec := recover(); rec != nil {
@@ -596,11 +626,13 @@ func dispatchRequestWithTrace(ctx context.Context, req protocol.Request, session
 		if resp.Success != nil {
 			ok = *resp.Success
 		}
+		attempts, successes := session.reboundTotals()
+		reboundAttempts, reboundSuccesses := attempts-baseAttempts, successes-baseSuccesses
 		if errMsg == "" {
-			log.Printf("[AGENT] request end id=%q action=%q ok=%t dur=%s", req.ID, req.Action, ok, time.Since(start))
+			log.Printf("[AGENT] request end id=%q action=%q ok=%t dur=%s rebound=%d/%d", req.ID, req.Action, ok, time.Since(start), reboundAttempts, reboundSuccesses)
 			return
 		}
-		log.Printf("[AGENT] request end id=%q action=%q ok=%t dur=%s err=%q", req.ID, req.Action, ok, time.Since(start), errMsg)
+		log.Printf("[AGENT] request end id=%q action=%q ok=%t dur=%s err=%q rebound=%d/%d", req.ID, req.Action, ok, time.Since(start), errMsg, reboundAttempts, reboundSuccesses)
 	}()
 	resp = dispatchRequest(ctx, req, session, cfg, server)
 
@@ -3234,7 +3266,9 @@ func reboundDesktopPage(ctx context.Context, session *Session, cfg Config) (*bro
 	session.pageEventReady = false
 	session.pageEventID = pageIdentity{}
 	session.mu.Unlock()
-	return daemonEnsurePage(ctx, session, cfg)
+	page, err := daemonEnsurePage(ctx, session, cfg)
+	session.recordRebound(err)
+	return page, err
 }
 
 func isDesktopTransientError(err error) bool {

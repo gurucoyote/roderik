@@ -48,7 +48,13 @@ Stufe 2 ist damit vollständig abgeschlossen.
       drei davor), eine Logzeile bei Abweichung. Beleg: docs/notes/browser-driver-pins.md.
       Befund dabei: das lokale Alpine-Chromium ist 144, der Pin 155 - die
       Smoke-Suite läuft also außerhalb des Support-Fensters.
-- [ ] roderik-4jy rebound messen
+- [x] roderik-4jy rebound messen. Zaehler in der Session, erfasst am einzigen
+      Choke-Point reboundDesktopPage, Delta pro Request als Feld rebound=V/E in
+      der bestehenden request-end-Zeile. Drei Unit-Tests ohne Chrome, zwei
+      Gegenproben (Zaehleraufruf entfernt, Logfeld entfernt, beide rot).
+      Echter Lauf: eigene Session am Desktop-Chrome 157, Messenger, 3x
+      snapshot + 2x evaluate, ueberall rebound=0/0. Beleg:
+      docs/notes/2026-11-16-rebound-messung.md.
 - [ ] roderik-5ad rebound bauen
 - [ ] roderik-5jm JS-Helper
 
@@ -78,7 +84,8 @@ Stufe 2 ist damit vollständig abgeschlossen.
 
 ## Nächster Task
 
-roderik-4jy (rebound messen): Zähler für Rebind-Versuche und -Erfolge im
-Daemon, Unit-Test ohne Chrome, danach ein echter Playbook-Lauf. Ohne diese
-Zahl wird an der rebound-Logik nichts umgebaut (roderik-5ad hängt daran).
-roderik-zto (Pin-Politik) ist erledigt: Logzeile und Upgrade-Routine stehen.
+roderik-5ad (rebound-Logik vereinfachen) haengt an der Messung und ist jetzt
+frei, aber die Messung traegt keinen Rueckbau: im ruhigen Desktop-Lauf 0/0,
+headless grundsaetzlich toter Code. Vor dem Bauen ist ein bewusst gestoerter
+Lauf noetig (Kontextverlust waehrend einer Aktion), sonst wird 5ad mit dieser
+Begruendung ohne Code geschlossen.
