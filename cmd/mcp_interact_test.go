@@ -5,18 +5,18 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-rod/rod"
+	"github.com/headlesslab/wand"
 )
 
 func TestMCPClickSuccess(t *testing.T) {
 	resetNavGlobals()
 
-	el := &rod.Element{}
+	el := &wand.Element{}
 	CurrentElement = el
 
 	clickCalled := false
 	prevClick := clickElementFunc
-	clickElementFunc = func(got *rod.Element) error {
+	clickElementFunc = func(got *wand.Element) error {
 		if got != el {
 			t.Fatalf("click received unexpected element")
 		}
@@ -47,11 +47,11 @@ func TestMCPClickSuccess(t *testing.T) {
 func TestMCPClickFallback(t *testing.T) {
 	resetNavGlobals()
 
-	el := &rod.Element{}
+	el := &wand.Element{}
 	CurrentElement = el
 
 	prevClick := clickElementFunc
-	clickElementFunc = func(*rod.Element) error {
+	clickElementFunc = func(*wand.Element) error {
 		return errors.New("boom")
 	}
 	defer func() { clickElementFunc = prevClick }()
@@ -82,10 +82,10 @@ func TestMCPClickFallback(t *testing.T) {
 func TestMCPClickFailsWhenFallbackDoesNotHandle(t *testing.T) {
 	resetNavGlobals()
 
-	CurrentElement = &rod.Element{}
+	CurrentElement = &wand.Element{}
 
 	prevClick := clickElementFunc
-	clickElementFunc = func(*rod.Element) error { return errors.New("boom") }
+	clickElementFunc = func(*wand.Element) error { return errors.New("boom") }
 	defer func() { clickElementFunc = prevClick }()
 
 	prevFallback := clickFallbackFunc
@@ -107,12 +107,12 @@ func TestMCPClickRequiresCurrentElement(t *testing.T) {
 func TestMCPTypeSuccess(t *testing.T) {
 	resetNavGlobals()
 
-	el := &rod.Element{}
+	el := &wand.Element{}
 	CurrentElement = el
 
 	typeCalled := false
 	prevType := typeInputFunc
-	typeInputFunc = func(got *rod.Element, text string) error {
+	typeInputFunc = func(got *wand.Element, text string) error {
 		if got != el {
 			t.Fatalf("type received unexpected element")
 		}
@@ -125,7 +125,7 @@ func TestMCPTypeSuccess(t *testing.T) {
 	defer func() { typeInputFunc = prevType }()
 
 	prevSetValue := setValueFunc
-	setValueFunc = func(*rod.Element, string) bool {
+	setValueFunc = func(*wand.Element, string) bool {
 		t.Fatalf("setValue should not run on success")
 		return false
 	}
@@ -146,18 +146,18 @@ func TestMCPTypeSuccess(t *testing.T) {
 func TestMCPTypeFallback(t *testing.T) {
 	resetNavGlobals()
 
-	el := &rod.Element{}
+	el := &wand.Element{}
 	CurrentElement = el
 
 	prevType := typeInputFunc
-	typeInputFunc = func(*rod.Element, string) error {
+	typeInputFunc = func(*wand.Element, string) error {
 		return errors.New("input failed")
 	}
 	defer func() { typeInputFunc = prevType }()
 
 	setValueCalled := false
 	prevSetValue := setValueFunc
-	setValueFunc = func(got *rod.Element, text string) bool {
+	setValueFunc = func(got *wand.Element, text string) bool {
 		if got != el {
 			t.Fatalf("setValue received unexpected element")
 		}
@@ -184,14 +184,14 @@ func TestMCPTypeFallback(t *testing.T) {
 func TestMCPTypeFailsWhenFallbackFails(t *testing.T) {
 	resetNavGlobals()
 
-	CurrentElement = &rod.Element{}
+	CurrentElement = &wand.Element{}
 
 	prevType := typeInputFunc
-	typeInputFunc = func(*rod.Element, string) error { return errors.New("input failed") }
+	typeInputFunc = func(*wand.Element, string) error { return errors.New("input failed") }
 	defer func() { typeInputFunc = prevType }()
 
 	prevSetValue := setValueFunc
-	setValueFunc = func(*rod.Element, string) bool { return false }
+	setValueFunc = func(*wand.Element, string) bool { return false }
 	defer func() { setValueFunc = prevSetValue }()
 
 	if _, err := mcpType("text"); err == nil {
@@ -206,7 +206,7 @@ func TestMCPTypeRequiresTextAndElement(t *testing.T) {
 		t.Fatalf("expected error when no current element")
 	}
 
-	CurrentElement = &rod.Element{}
+	CurrentElement = &wand.Element{}
 	if _, err := mcpType("  "); err == nil {
 		t.Fatalf("expected error when text is empty")
 	}

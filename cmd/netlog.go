@@ -12,7 +12,7 @@ import (
 	"text/tabwriter"
 
 	survey "github.com/AlecAivazis/survey/v2"
-	"github.com/go-rod/rod/lib/proto"
+	"github.com/headlesslab/wand/lib/proto"
 	"github.com/spf13/cobra"
 )
 

@@ -3,7 +3,7 @@ package desktop
 import (
 	"testing"
 
-	"github.com/go-rod/rod/lib/proto"
+	"github.com/headlesslab/wand/lib/proto"
 )
 
 func scaffoldInfo(id, url, title string, attached bool) *proto.TargetTargetInfo {

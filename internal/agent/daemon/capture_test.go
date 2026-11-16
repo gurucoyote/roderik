@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/go-rod/rod"
+	"github.com/headlesslab/wand"
 	"roderik/browser"
 	"roderik/internal/agent/protocol"
 )
@@ -27,7 +27,7 @@ func TestHandleCaptureScreenshotBinary(t *testing.T) {
 	prevEnsurePage := daemonEnsurePage
 	t.Cleanup(func() { daemonEnsurePage = prevEnsurePage })
 
-	daemonCaptureScreenshot = func(page *rod.Page, opts browser.ScreenshotOptions) (*browser.Result, error) {
+	daemonCaptureScreenshot = func(page *wand.Page, opts browser.ScreenshotOptions) (*browser.Result, error) {
 		if opts.Format != "jpeg" {
 			t.Fatalf("unexpected format %q", opts.Format)
 		}
@@ -36,8 +36,8 @@ func TestHandleCaptureScreenshotBinary(t *testing.T) {
 		}
 		return &browser.Result{Data: []byte{0x01, 0x02}, MimeType: "image/jpeg"}, nil
 	}
-	daemonEnsurePage = func(ctx context.Context, session *Session, cfg Config) (*rod.Page, error) {
-		return &rod.Page{}, nil
+	daemonEnsurePage = func(ctx context.Context, session *Session, cfg Config) (*wand.Page, error) {
+		return &wand.Page{}, nil
 	}
 
 	session := NewSession()
@@ -77,14 +77,14 @@ func TestHandleCapturePDFFile(t *testing.T) {
 	prevEnsurePage := daemonEnsurePage
 	t.Cleanup(func() { daemonEnsurePage = prevEnsurePage })
 
-	daemonCapturePDF = func(page *rod.Page, opts browser.PDFOptions) (*browser.Result, error) {
+	daemonCapturePDF = func(page *wand.Page, opts browser.PDFOptions) (*browser.Result, error) {
 		if opts.Scale == nil || *opts.Scale != 1.2 {
 			t.Fatalf("unexpected scale %#v", opts.Scale)
 		}
 		return &browser.Result{Data: []byte("%PDF"), MimeType: "application/pdf"}, nil
 	}
-	daemonEnsurePage = func(ctx context.Context, session *Session, cfg Config) (*rod.Page, error) {
-		return &rod.Page{}, nil
+	daemonEnsurePage = func(ctx context.Context, session *Session, cfg Config) (*wand.Page, error) {
+		return &wand.Page{}, nil
 	}
 
 	dir := t.TempDir()

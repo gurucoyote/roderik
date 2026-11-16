@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-rod/rod/lib/proto"
-	"github.com/ysmood/gson"
+	gson "github.com/headlesslab/lazyjson"
+	"github.com/headlesslab/wand/lib/proto"
 )
 
 func TestConvertAXTreeToMarkdownRespectsHeadingLevel(t *testing.T) {

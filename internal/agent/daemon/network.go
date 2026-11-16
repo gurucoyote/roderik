@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-rod/rod/lib/proto"
+	"github.com/headlesslab/wand/lib/proto"
 	"roderik/internal/agent/protocol"
 	"roderik/internal/appdirs"
 	"roderik/internal/browserdriver"

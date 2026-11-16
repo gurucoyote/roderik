@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-rod/rod/lib/proto"
+	"github.com/headlesslab/wand/lib/proto"
 	"github.com/spf13/pflag"
 	"roderik/internal/ai/profile"
 	"roderik/internal/browserdriver"

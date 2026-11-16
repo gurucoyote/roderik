@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-rod/rod"
+	"github.com/headlesslab/wand"
 	"roderik/internal/agent/protocol"
 	"roderik/internal/agent/snapshot"
 )
@@ -196,7 +196,7 @@ func TestIsTransientErrorStringPatterns(t *testing.T) {
 func TestDispatchRequestWithTraceResetsPageOnTransientError(t *testing.T) {
 	// Set up a session with a mock page
 	session := NewSession()
-	session.Page = &rod.Page{} // non-nil page — will be cleared by ResetPageBinding
+	session.Page = &wand.Page{} // non-nil page — will be cleared by ResetPageBinding
 
 	cfg := Config{Desktop: true, Session: "test"}
 
@@ -227,7 +227,7 @@ func TestDispatchRequestWithTraceResetsPageOnTransientError(t *testing.T) {
 	}
 
 	// Clean up: ensure page is set for next test
-	session.Page = &rod.Page{}
+	session.Page = &wand.Page{}
 
 	// Test 2: Failed request with NON-transient error does NOT reset page
 	clickReq := protocol.Request{Version: protocol.Version, ID: "r3", Action: "click", Params: []byte(`{"target":"@e1"}`)}
@@ -242,7 +242,7 @@ func TestDispatchRequestWithTraceResetsPageOnTransientError(t *testing.T) {
 
 func TestDispatchRequestWithTraceNoResetOnSuccess(t *testing.T) {
 	session := NewSession()
-	session.Page = &rod.Page{}
+	session.Page = &wand.Page{}
 
 	req := protocol.Request{Version: protocol.Version, ID: "r1", Action: "ping"}
 	_ = dispatchRequestWithTrace(context.Background(), req, session, Config{Desktop: true}, nil)
@@ -254,7 +254,7 @@ func TestDispatchRequestWithTraceNoResetOnSuccess(t *testing.T) {
 
 func TestResetPageBindingClearsPage(t *testing.T) {
 	session := NewSession()
-	session.Page = &rod.Page{}
+	session.Page = &wand.Page{}
 	session.Refs = map[string]snapshot.Ref{"@e1": {}}
 	session.RefsValid = true
 

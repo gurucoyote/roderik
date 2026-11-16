@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-rod/rod"
+	"github.com/headlesslab/wand"
 )
 
 func TestInstallMutationCounterJSIsValid(t *testing.T) {
@@ -80,12 +80,12 @@ func TestSettleAfterActionObserverInstallFailed(t *testing.T) {
 	prev := daemonEnsureMutationCounter
 	t.Cleanup(func() { daemonEnsureMutationCounter = prev })
 
-	daemonEnsureMutationCounter = func(ctx context.Context, page *rod.Page) error {
+	daemonEnsureMutationCounter = func(ctx context.Context, page *wand.Page) error {
 		return errors.New("mock install failure")
 	}
 
 	ctx := context.Background()
-	result := SettleAfterAction(ctx, &rod.Page{}, DefaultSettleOptions())
+	result := SettleAfterAction(ctx, &wand.Page{}, DefaultSettleOptions())
 	if result.Reason != "observer_install_failed" {
 		t.Errorf("expected reason=observer_install_failed, got %q", result.Reason)
 	}
@@ -101,17 +101,17 @@ func TestSettleAfterActionContextCanceled(t *testing.T) {
 	prevRead := daemonReadSettleState
 	t.Cleanup(func() { daemonReadSettleState = prevRead })
 
-	daemonEnsureMutationCounter = func(ctx context.Context, page *rod.Page) error {
+	daemonEnsureMutationCounter = func(ctx context.Context, page *wand.Page) error {
 		return nil
 	}
-	daemonReadSettleState = func(page *rod.Page, checkFocus bool) settleState {
+	daemonReadSettleState = func(page *wand.Page, checkFocus bool) settleState {
 		return settleState{MutationCount: 0, FocusDescriptor: ""}
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	result := SettleAfterAction(ctx, &rod.Page{}, DefaultSettleOptions())
+	result := SettleAfterAction(ctx, &wand.Page{}, DefaultSettleOptions())
 	if result.Reason != "context_canceled" {
 		t.Errorf("expected reason=context_canceled, got %q", result.Reason)
 	}
@@ -124,15 +124,15 @@ func TestSettleAfterActionZeroMutationShortcut(t *testing.T) {
 	prevRead := daemonReadSettleState
 	t.Cleanup(func() { daemonReadSettleState = prevRead })
 
-	daemonEnsureMutationCounter = func(ctx context.Context, page *rod.Page) error {
+	daemonEnsureMutationCounter = func(ctx context.Context, page *wand.Page) error {
 		return nil
 	}
-	daemonReadSettleState = func(page *rod.Page, checkFocus bool) settleState {
+	daemonReadSettleState = func(page *wand.Page, checkFocus bool) settleState {
 		return settleState{MutationCount: 0, FocusDescriptor: ""}
 	}
 
 	ctx := context.Background()
-	result := SettleAfterAction(ctx, &rod.Page{}, SettleOptions{
+	result := SettleAfterAction(ctx, &wand.Page{}, SettleOptions{
 		TimeoutMs:           500,
 		PollMs:              50,
 		QuietWindowMs:       80,

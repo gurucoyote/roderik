@@ -21,7 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/go-rod/rod/lib/proto"
+	"github.com/headlesslab/wand/lib/proto"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 	"roderik/internal/browserdriver"

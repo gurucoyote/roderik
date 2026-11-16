@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-rod/rod/lib/proto"
+	"github.com/headlesslab/wand/lib/proto"
 	"roderik/browser"
 	"roderik/internal/agent/snapshot"
 	"roderik/internal/browserdriver"

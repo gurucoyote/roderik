@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/go-rod/rod"
+	"github.com/headlesslab/wand"
 	"roderik/internal/desktop"
 )
 
@@ -17,13 +17,13 @@ func TestEnsureBrowserDesktopReattachesAfterStaleBrowser(t *testing.T) {
 		daemonAttachDesktop = prevAttach
 	})
 
-	stale := &rod.Browser{}
-	fresh := &rod.Browser{}
+	stale := &wand.Browser{}
+	fresh := &wand.Browser{}
 	session := NewSession()
 	session.Browser = stale
 
 	versionCalls := 0
-	daemonBrowserVersion = func(browser *rod.Browser) error {
+	daemonBrowserVersion = func(browser *wand.Browser) error {
 		versionCalls++
 		if browser != stale {
 			t.Fatalf("unexpected browser version check for %#v", browser)

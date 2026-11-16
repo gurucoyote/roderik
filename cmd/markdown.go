@@ -1,7 +1,7 @@
 package cmd
 
 import (
-	"github.com/go-rod/rod/lib/proto"
+	"github.com/headlesslab/wand/lib/proto"
 	"roderik/internal/browserdriver"
 	"roderik/internal/markdown"
 )

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/go-rod/rod"
+	"github.com/headlesslab/wand"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
@@ -47,8 +47,8 @@ func resetPDFFlags() {
 }
 
 func setupBrowserState() {
-	Browser = &rod.Browser{}
-	Page = &rod.Page{}
+	Browser = &wand.Browser{}
+	Page = &wand.Page{}
 	browserInitErr = nil
 	Desktop = false
 }
@@ -68,7 +68,7 @@ func TestScreenshotCmdAppliesJPEGOptions(t *testing.T) {
 	data := []byte{0x89, 0x50, 0x4e}
 	var capturedOpts browser.ScreenshotOptions
 	orig := captureScreenshotFunc
-	captureScreenshotFunc = func(p *rod.Page, opts browser.ScreenshotOptions) (*browser.Result, error) {
+	captureScreenshotFunc = func(p *wand.Page, opts browser.ScreenshotOptions) (*browser.Result, error) {
 		capturedOpts = opts
 		return &browser.Result{Data: data, MimeType: "image/jpeg"}, nil
 	}
@@ -112,7 +112,7 @@ func TestScreenshotCmdRejectsConflictingFlags(t *testing.T) {
 	setupBrowserState()
 
 	orig := captureScreenshotFunc
-	captureScreenshotFunc = func(p *rod.Page, opts browser.ScreenshotOptions) (*browser.Result, error) {
+	captureScreenshotFunc = func(p *wand.Page, opts browser.ScreenshotOptions) (*browser.Result, error) {
 		t.Fatalf("capture function should not be called on conflict")
 		return nil, nil
 	}
@@ -134,7 +134,7 @@ func TestPDFCmdParsesSizeAndMargin(t *testing.T) {
 	data := []byte("%PDF-1.7")
 	var capturedOpts browser.PDFOptions
 	orig := capturePDFFunc
-	capturePDFFunc = func(p *rod.Page, opts browser.PDFOptions) (*browser.Result, error) {
+	capturePDFFunc = func(p *wand.Page, opts browser.PDFOptions) (*browser.Result, error) {
 		capturedOpts = opts
 		return &browser.Result{Data: data, MimeType: "application/pdf"}, nil
 	}

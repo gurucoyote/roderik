@@ -23,8 +23,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/go-rod/rod/lib/input"
-	"github.com/go-rod/rod/lib/proto"
+	"github.com/headlesslab/wand/lib/input"
+	"github.com/headlesslab/wand/lib/proto"
 	"roderik/browser"
 	"roderik/internal/agent/forms"
 	"roderik/internal/agent/intent"

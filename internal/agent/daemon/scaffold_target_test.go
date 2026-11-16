@@ -3,7 +3,7 @@ package daemon
 import (
 	"testing"
 
-	"github.com/go-rod/rod/lib/proto"
+	"github.com/headlesslab/wand/lib/proto"
 	"roderik/internal/desktop"
 )
 

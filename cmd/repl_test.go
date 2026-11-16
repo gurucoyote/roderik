@@ -3,7 +3,7 @@ package cmd
 import (
 	"testing"
 
-	"github.com/go-rod/rod"
+	"github.com/headlesslab/wand"
 )
 
 func TestREPLLazyInitSkipsStartup(t *testing.T) {
@@ -11,14 +11,14 @@ func TestREPLLazyInitSkipsStartup(t *testing.T) {
 	defer func() { prepareBrowserFunc = origPrepare }()
 
 	called := false
-	prepareBrowserFunc = func() (*rod.Browser, error) {
+	prepareBrowserFunc = func() (*wand.Browser, error) {
 		called = true
-		return rod.New(), nil
+		return wand.New(), nil
 	}
 
-	replPrepareBrowserFunc = func() (*rod.Browser, error) {
+	replPrepareBrowserFunc = func() (*wand.Browser, error) {
 		called = true
-		return rod.New(), nil
+		return wand.New(), nil
 	}
 
 	if err := executeREPLCommand([]string{}); err != nil {

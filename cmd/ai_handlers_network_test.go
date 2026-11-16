@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-rod/rod"
+	"github.com/headlesslab/wand"
 )
 
 func TestNetworkListHandlerDefaultLimit(t *testing.T) {
@@ -157,8 +157,8 @@ func TestNetworkSaveHandlerDefaultsToServerFile(t *testing.T) {
 		Page = prevPage
 	})
 
-	Browser = &rod.Browser{}
-	Page = &rod.Page{}
+	Browser = &wand.Browser{}
+	Page = &wand.Page{}
 
 	log := newNetworkEventLog()
 	body := []byte("server-only-data")
@@ -225,8 +225,8 @@ func TestNetworkSaveHandlerBinaryModeReturnsPayload(t *testing.T) {
 		Page = prevPage
 	})
 
-	Browser = &rod.Browser{}
-	Page = &rod.Page{}
+	Browser = &wand.Browser{}
+	Page = &wand.Page{}
 
 	log := newNetworkEventLog()
 	body := []byte("inline-binary-data")
@@ -278,8 +278,8 @@ func TestNetworkSaveHandlerCustomNamingOptions(t *testing.T) {
 		Page = prevPage
 	})
 
-	Browser = &rod.Browser{}
-	Page = &rod.Page{}
+	Browser = &wand.Browser{}
+	Page = &wand.Page{}
 
 	log := newNetworkEventLog()
 	body := []byte("custom-name-data")

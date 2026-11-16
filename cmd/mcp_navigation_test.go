@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-rod/rod"
+	"github.com/headlesslab/wand"
 )
 
 func resetNavGlobals() {
@@ -18,20 +18,20 @@ func resetNavGlobals() {
 	elementList = nil
 	currentIndex = 0
 	CurrentElement = nil
-	Page = &rod.Page{}
+	Page = &wand.Page{}
 }
 
 func TestMCPNavSearchPopulatesList(t *testing.T) {
 	resetNavGlobals()
 
-	fakeElements := []*rod.Element{&rod.Element{}, &rod.Element{}}
+	fakeElements := []*wand.Element{&wand.Element{}, &wand.Element{}}
 
 	var calledSelector string
-	swapQueryElements(t, func(_ *rod.Page, selector string) ([]*rod.Element, error) {
+	swapQueryElements(t, func(_ *wand.Page, selector string) ([]*wand.Element, error) {
 		calledSelector = selector
 		return fakeElements, nil
 	})
-	swapSummarizeElement(t, func(el *rod.Element) string {
+	swapSummarizeElement(t, func(el *wand.Element) string {
 		return fmt.Sprintf("summary-%p", el)
 	})
 
@@ -68,7 +68,7 @@ func TestMCPNavSearchPopulatesList(t *testing.T) {
 func TestMCPNavSearchHandlesNoMatches(t *testing.T) {
 	resetNavGlobals()
 
-	swapQueryElements(t, func(*rod.Page, string) ([]*rod.Element, error) {
+	swapQueryElements(t, func(*wand.Page, string) ([]*wand.Element, error) {
 		return nil, nil
 	})
 
@@ -87,7 +87,7 @@ func TestMCPNavSearchHandlesNoMatches(t *testing.T) {
 func TestMCPNavSearchForwardsErrors(t *testing.T) {
 	resetNavGlobals()
 
-	swapQueryElements(t, func(*rod.Page, string) ([]*rod.Element, error) {
+	swapQueryElements(t, func(*wand.Page, string) ([]*wand.Element, error) {
 		return nil, errors.New("boom")
 	})
 
@@ -99,12 +99,12 @@ func TestMCPNavSearchForwardsErrors(t *testing.T) {
 func TestMCPNavNextAdvancesAndStopsAtEnd(t *testing.T) {
 	resetNavGlobals()
 
-	fakeElements := []*rod.Element{&rod.Element{}, &rod.Element{}}
+	fakeElements := []*wand.Element{&wand.Element{}, &wand.Element{}}
 	elementList = fakeElements
 	CurrentElement = fakeElements[0]
 	currentIndex = 0
 
-	swapSummarizeElement(t, func(el *rod.Element) string {
+	swapSummarizeElement(t, func(el *wand.Element) string {
 		return fmt.Sprintf("el-%p", el)
 	})
 
@@ -136,13 +136,13 @@ func TestMCPNavHeadUsesLevelSelector(t *testing.T) {
 	resetNavGlobals()
 
 	var selectors []string
-	fakeElements := []*rod.Element{&rod.Element{}}
+	fakeElements := []*wand.Element{&wand.Element{}}
 
-	swapQueryElements(t, func(_ *rod.Page, selector string) ([]*rod.Element, error) {
+	swapQueryElements(t, func(_ *wand.Page, selector string) ([]*wand.Element, error) {
 		selectors = append(selectors, selector)
 		return fakeElements, nil
 	})
-	swapSummarizeElement(t, func(*rod.Element) string { return "heading" })
+	swapSummarizeElement(t, func(*wand.Element) string { return "heading" })
 
 	msg, err := mcpHead("2")
 	if err != nil {
@@ -165,29 +165,29 @@ func TestMCPNavHeadUsesLevelSelector(t *testing.T) {
 func TestMCPNavElemPrefersCurrentElement(t *testing.T) {
 	resetNavGlobals()
 
-	current := &rod.Element{}
+	current := &wand.Element{}
 	CurrentElement = current
-	Page = &rod.Page{}
+	Page = &wand.Page{}
 
-	matches := []*rod.Element{current, &rod.Element{}}
+	matches := []*wand.Element{current, &wand.Element{}}
 
-	swapQueryElements(t, func(*rod.Page, string) ([]*rod.Element, error) {
+	swapQueryElements(t, func(*wand.Page, string) ([]*wand.Element, error) {
 		return matches, nil
 	})
 
 	var currentCalls, pageCalls int
-	swapElementBySelector(t, func(selector string) (*rod.Element, error) {
+	swapElementBySelector(t, func(selector string) (*wand.Element, error) {
 		currentCalls++
 		if selector != ".target" {
 			t.Fatalf("unexpected selector: %s", selector)
 		}
 		return current, nil
-	}, func(selector string) (*rod.Element, error) {
+	}, func(selector string) (*wand.Element, error) {
 		pageCalls++
 		return nil, errors.New("should not call page elem in this test")
 	})
 
-	swapSummarizeElement(t, func(*rod.Element) string { return "current" })
+	swapSummarizeElement(t, func(*wand.Element) string { return "current" })
 
 	msg, err := mcpElem(".target")
 	if err != nil {
@@ -212,24 +212,24 @@ func TestMCPNavElemPrefersCurrentElement(t *testing.T) {
 
 func TestMCPNavElemFallsBackToPage(t *testing.T) {
 	resetNavGlobals()
-	Page = &rod.Page{}
+	Page = &wand.Page{}
 
-	target := &rod.Element{}
-	matches := []*rod.Element{target, &rod.Element{}}
+	target := &wand.Element{}
+	matches := []*wand.Element{target, &wand.Element{}}
 
-	swapQueryElements(t, func(*rod.Page, string) ([]*rod.Element, error) {
+	swapQueryElements(t, func(*wand.Page, string) ([]*wand.Element, error) {
 		return matches, nil
 	})
 
-	swapElementBySelector(t, func(string) (*rod.Element, error) {
+	swapElementBySelector(t, func(string) (*wand.Element, error) {
 		return nil, errors.New("no child")
-	}, func(selector string) (*rod.Element, error) {
+	}, func(selector string) (*wand.Element, error) {
 		if selector != "main" {
 			t.Fatalf("expected selector main, got %s", selector)
 		}
 		return target, nil
 	})
-	swapSummarizeElement(t, func(*rod.Element) string { return "page" })
+	swapSummarizeElement(t, func(*wand.Element) string { return "page" })
 
 	msg, err := mcpElem("main")
 	if err != nil {
@@ -250,13 +250,13 @@ func TestMCPNavElemErrorsWhenPageUnavailable(t *testing.T) {
 	resetNavGlobals()
 	Page = nil
 
-	swapQueryElements(t, func(*rod.Page, string) ([]*rod.Element, error) {
+	swapQueryElements(t, func(*wand.Page, string) ([]*wand.Element, error) {
 		return nil, nil
 	})
 
-	swapElementBySelector(t, func(string) (*rod.Element, error) {
+	swapElementBySelector(t, func(string) (*wand.Element, error) {
 		return nil, errors.New("no current")
-	}, func(string) (*rod.Element, error) {
+	}, func(string) (*wand.Element, error) {
 		return nil, nil
 	})
 
@@ -268,12 +268,12 @@ func TestMCPNavElemErrorsWhenPageUnavailable(t *testing.T) {
 func TestMCPNavPrevMovesBackward(t *testing.T) {
 	resetNavGlobals()
 
-	fakeElements := []*rod.Element{&rod.Element{}, &rod.Element{}, &rod.Element{}}
+	fakeElements := []*wand.Element{&wand.Element{}, &wand.Element{}, &wand.Element{}}
 	elementList = fakeElements
 	currentIndex = 2
 	CurrentElement = fakeElements[2]
 
-	swapSummarizeElement(t, func(el *rod.Element) string {
+	swapSummarizeElement(t, func(el *wand.Element) string {
 		return fmt.Sprintf("el-%p", el)
 	})
 
@@ -293,7 +293,7 @@ func TestMCPNavPrevMovesBackward(t *testing.T) {
 func TestMCPNavPrevAtBeginning(t *testing.T) {
 	resetNavGlobals()
 
-	fakeElements := []*rod.Element{&rod.Element{}}
+	fakeElements := []*wand.Element{&wand.Element{}}
 	elementList = fakeElements
 	currentIndex = 0
 	CurrentElement = fakeElements[0]
@@ -306,12 +306,12 @@ func TestMCPNavPrevAtBeginning(t *testing.T) {
 func TestMCPNavNextSelectsIndex(t *testing.T) {
 	resetNavGlobals()
 
-	fakeElements := []*rod.Element{&rod.Element{}, &rod.Element{}, &rod.Element{}}
+	fakeElements := []*wand.Element{&wand.Element{}, &wand.Element{}, &wand.Element{}}
 	elementList = fakeElements
 	CurrentElement = fakeElements[0]
 	currentIndex = 0
 
-	swapSummarizeElement(t, func(el *rod.Element) string {
+	swapSummarizeElement(t, func(el *wand.Element) string {
 		return fmt.Sprintf("el-%p", el)
 	})
 
@@ -331,12 +331,12 @@ func TestMCPNavNextSelectsIndex(t *testing.T) {
 func TestMCPNavPrevSelectsIndex(t *testing.T) {
 	resetNavGlobals()
 
-	fakeElements := []*rod.Element{&rod.Element{}, &rod.Element{}, &rod.Element{}}
+	fakeElements := []*wand.Element{&wand.Element{}, &wand.Element{}, &wand.Element{}}
 	elementList = fakeElements
 	CurrentElement = fakeElements[2]
 	currentIndex = 2
 
-	swapSummarizeElement(t, func(el *rod.Element) string {
+	swapSummarizeElement(t, func(el *wand.Element) string {
 		return fmt.Sprintf("el-%p", el)
 	})
 
@@ -355,7 +355,7 @@ func TestMCPNavPrevSelectsIndex(t *testing.T) {
 
 func TestSelectElementAtBounds(t *testing.T) {
 	resetNavGlobals()
-	elementList = []*rod.Element{&rod.Element{}}
+	elementList = []*wand.Element{&wand.Element{}}
 	CurrentElement = elementList[0]
 	currentIndex = 0
 
@@ -367,22 +367,22 @@ func TestSelectElementAtBounds(t *testing.T) {
 func TestMCPNavChildUpdatesCurrentElement(t *testing.T) {
 	resetNavGlobals()
 
-	parentEl := &rod.Element{}
-	childEl := &rod.Element{}
+	parentEl := &wand.Element{}
+	childEl := &wand.Element{}
 	CurrentElement = parentEl
 
 	swapChildParent(t,
-		func(el *rod.Element) (*rod.Element, error) {
+		func(el *wand.Element) (*wand.Element, error) {
 			if el != parentEl {
 				t.Fatalf("childSelector called with unexpected element")
 			}
 			return childEl, nil
 		},
-		func(*rod.Element) (*rod.Element, error) {
+		func(*wand.Element) (*wand.Element, error) {
 			return nil, fmt.Errorf("parent should not be called")
 		},
 	)
-	swapSummarizeElement(t, func(*rod.Element) string { return "child" })
+	swapSummarizeElement(t, func(*wand.Element) string { return "child" })
 
 	msg, err := mcpChild()
 	if err != nil {
@@ -399,22 +399,22 @@ func TestMCPNavChildUpdatesCurrentElement(t *testing.T) {
 func TestMCPNavParentUpdatesCurrentElement(t *testing.T) {
 	resetNavGlobals()
 
-	childEl := &rod.Element{}
-	parentEl := &rod.Element{}
+	childEl := &wand.Element{}
+	parentEl := &wand.Element{}
 	CurrentElement = childEl
 
 	swapChildParent(t,
-		func(*rod.Element) (*rod.Element, error) {
+		func(*wand.Element) (*wand.Element, error) {
 			return nil, fmt.Errorf("child should not be called")
 		},
-		func(el *rod.Element) (*rod.Element, error) {
+		func(el *wand.Element) (*wand.Element, error) {
 			if el != childEl {
 				t.Fatalf("parentSelector called with unexpected element")
 			}
 			return parentEl, nil
 		},
 	)
-	swapSummarizeElement(t, func(*rod.Element) string { return "parent" })
+	swapSummarizeElement(t, func(*wand.Element) string { return "parent" })
 
 	msg, err := mcpParent()
 	if err != nil {
@@ -442,21 +442,21 @@ func TestMCPNavParentErrorsWhenNoCurrentElement(t *testing.T) {
 	}
 }
 
-func swapQueryElements(t *testing.T, stub func(*rod.Page, string) ([]*rod.Element, error)) {
+func swapQueryElements(t *testing.T, stub func(*wand.Page, string) ([]*wand.Element, error)) {
 	t.Helper()
 	prev := queryElementsFunc
 	queryElementsFunc = stub
 	t.Cleanup(func() { queryElementsFunc = prev })
 }
 
-func swapSummarizeElement(t *testing.T, stub func(*rod.Element) string) {
+func swapSummarizeElement(t *testing.T, stub func(*wand.Element) string) {
 	t.Helper()
 	prev := summarizeElementFunc
 	summarizeElementFunc = stub
 	t.Cleanup(func() { summarizeElementFunc = prev })
 }
 
-func swapElementBySelector(t *testing.T, current, page func(string) (*rod.Element, error)) {
+func swapElementBySelector(t *testing.T, current, page func(string) (*wand.Element, error)) {
 	t.Helper()
 	prevCurrent := currentElementSelector
 	prevPage := pageSelector
@@ -468,7 +468,7 @@ func swapElementBySelector(t *testing.T, current, page func(string) (*rod.Elemen
 	})
 }
 
-func swapChildParent(t *testing.T, child func(*rod.Element) (*rod.Element, error), parent func(*rod.Element) (*rod.Element, error)) {
+func swapChildParent(t *testing.T, child func(*wand.Element) (*wand.Element, error), parent func(*wand.Element) (*wand.Element, error)) {
 	t.Helper()
 	prevChild := childSelector
 	prevParent := parentSelector

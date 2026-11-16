@@ -5,19 +5,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-rod/rod"
-	"github.com/go-rod/rod/lib/proto"
+	"github.com/headlesslab/wand"
+	"github.com/headlesslab/wand/lib/proto"
 )
 
 func TestMCPHTMLReturnsCurrentElementMarkup(t *testing.T) {
 	resetNavGlobals()
 
-	element := &rod.Element{}
+	element := &wand.Element{}
 	CurrentElement = element
 
 	calls := 0
 	prevGetter := getElementHTML
-	getElementHTML = func(el *rod.Element) (string, error) {
+	getElementHTML = func(el *wand.Element) (string, error) {
 		calls++
 		if el != element {
 			t.Fatalf("getElementHTML called with unexpected element: %p", el)
@@ -47,11 +47,11 @@ func TestMCPHTMLNoCurrentElement(t *testing.T) {
 
 func TestMCPHTMLElementError(t *testing.T) {
 	resetNavGlobals()
-	element := &rod.Element{}
+	element := &wand.Element{}
 	CurrentElement = element
 
 	prevGetter := getElementHTML
-	getElementHTML = func(*rod.Element) (string, error) {
+	getElementHTML = func(*wand.Element) (string, error) {
 		return "", errors.New("boom")
 	}
 	defer func() { getElementHTML = prevGetter }()
@@ -63,12 +63,12 @@ func TestMCPHTMLElementError(t *testing.T) {
 
 func TestMCPTextReturnsCurrentElementText(t *testing.T) {
 	resetNavGlobals()
-	element := &rod.Element{}
+	element := &wand.Element{}
 	CurrentElement = element
 
 	prevGetter := getElementText
 	calls := 0
-	getElementText = func(el *rod.Element) (string, error) {
+	getElementText = func(el *wand.Element) (string, error) {
 		calls++
 		if el != element {
 			t.Fatalf("getElementText called with unexpected element: %p", el)
@@ -91,11 +91,11 @@ func TestMCPTextReturnsCurrentElementText(t *testing.T) {
 
 func TestMCPTextAppliesLengthLimit(t *testing.T) {
 	resetNavGlobals()
-	element := &rod.Element{}
+	element := &wand.Element{}
 	CurrentElement = element
 
 	prevGetter := getElementText
-	getElementText = func(*rod.Element) (string, error) {
+	getElementText = func(*wand.Element) (string, error) {
 		return "abcdefghij", nil
 	}
 	defer func() { getElementText = prevGetter }()
@@ -120,11 +120,11 @@ func (f *fakeBoxModel) Box() *proto.DOMRect {
 
 func TestMCPBoxReturnsFormattedBox(t *testing.T) {
 	resetNavGlobals()
-	element := &rod.Element{}
+	element := &wand.Element{}
 	CurrentElement = element
 
 	prevShape := getElementShape
-	getElementShape = func(*rod.Element) (boxModel, error) {
+	getElementShape = func(*wand.Element) (boxModel, error) {
 		return &fakeBoxModel{
 			rect: &proto.DOMRect{X: 1, Y: 2, Width: 3, Height: 4},
 		}, nil
@@ -145,11 +145,11 @@ func TestMCPBoxReturnsFormattedBox(t *testing.T) {
 
 func TestMCPBoxShapeError(t *testing.T) {
 	resetNavGlobals()
-	element := &rod.Element{}
+	element := &wand.Element{}
 	CurrentElement = element
 
 	prevShape := getElementShape
-	getElementShape = func(*rod.Element) (boxModel, error) {
+	getElementShape = func(*wand.Element) (boxModel, error) {
 		return nil, errors.New("boom")
 	}
 	defer func() { getElementShape = prevShape }()
@@ -161,11 +161,11 @@ func TestMCPBoxShapeError(t *testing.T) {
 
 func TestMCPDescribeReturnsJSON(t *testing.T) {
 	resetNavGlobals()
-	element := &rod.Element{}
+	element := &wand.Element{}
 	CurrentElement = element
 
 	prevDescribe := describeElementFunc
-	describeElementFunc = func(*rod.Element) (*proto.DOMNode, error) {
+	describeElementFunc = func(*wand.Element) (*proto.DOMNode, error) {
 		return &proto.DOMNode{NodeName: "DIV"}, nil
 	}
 	defer func() { describeElementFunc = prevDescribe }()
@@ -181,11 +181,11 @@ func TestMCPDescribeReturnsJSON(t *testing.T) {
 
 func TestMCPDescribeError(t *testing.T) {
 	resetNavGlobals()
-	element := &rod.Element{}
+	element := &wand.Element{}
 	CurrentElement = element
 
 	prevDescribe := describeElementFunc
-	describeElementFunc = func(*rod.Element) (*proto.DOMNode, error) {
+	describeElementFunc = func(*wand.Element) (*proto.DOMNode, error) {
 		return nil, errors.New("boom")
 	}
 	defer func() { describeElementFunc = prevDescribe }()
@@ -197,11 +197,11 @@ func TestMCPDescribeError(t *testing.T) {
 
 func TestMCPXPathReturnsOptimizedPath(t *testing.T) {
 	resetNavGlobals()
-	element := &rod.Element{}
+	element := &wand.Element{}
 	CurrentElement = element
 
 	prevXPath := getElementXPath
-	getElementXPath = func(*rod.Element) (string, error) {
+	getElementXPath = func(*wand.Element) (string, error) {
 		return "/html/body/div[1]", nil
 	}
 	defer func() { getElementXPath = prevXPath }()
@@ -217,11 +217,11 @@ func TestMCPXPathReturnsOptimizedPath(t *testing.T) {
 
 func TestMCPXPathError(t *testing.T) {
 	resetNavGlobals()
-	element := &rod.Element{}
+	element := &wand.Element{}
 	CurrentElement = element
 
 	prevXPath := getElementXPath
-	getElementXPath = func(*rod.Element) (string, error) {
+	getElementXPath = func(*wand.Element) (string, error) {
 		return "", errors.New("boom")
 	}
 	defer func() { getElementXPath = prevXPath }()
@@ -233,11 +233,11 @@ func TestMCPXPathError(t *testing.T) {
 
 func TestMCPComputedStylesReturnsJSON(t *testing.T) {
 	resetNavGlobals()
-	element := &rod.Element{}
+	element := &wand.Element{}
 	CurrentElement = element
 
 	prevGetter := getComputedStyles
-	getComputedStyles = func(*rod.Element) (interface{}, error) {
+	getComputedStyles = func(*wand.Element) (interface{}, error) {
 		return map[string]string{"color": "rgb(0, 0, 0)"}, nil
 	}
 	defer func() { getComputedStyles = prevGetter }()
@@ -253,11 +253,11 @@ func TestMCPComputedStylesReturnsJSON(t *testing.T) {
 
 func TestMCPComputedStylesError(t *testing.T) {
 	resetNavGlobals()
-	element := &rod.Element{}
+	element := &wand.Element{}
 	CurrentElement = element
 
 	prevGetter := getComputedStyles
-	getComputedStyles = func(*rod.Element) (interface{}, error) {
+	getComputedStyles = func(*wand.Element) (interface{}, error) {
 		return nil, errors.New("boom")
 	}
 	defer func() { getComputedStyles = prevGetter }()

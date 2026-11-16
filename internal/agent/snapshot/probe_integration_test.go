@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-rod/rod"
-	"github.com/go-rod/rod/lib/launcher"
-	"github.com/go-rod/rod/lib/proto"
+	"github.com/headlesslab/wand"
+	"github.com/headlesslab/wand/lib/launcher"
+	"github.com/headlesslab/wand/lib/proto"
 )
 
 func TestProbeCursorSelectorsPrefersStable(t *testing.T) {
@@ -31,7 +31,7 @@ func TestProbeCursorSelectorsPrefersStable(t *testing.T) {
 		t.Fatalf("launch: %v", err)
 	}
 
-	browser := rod.New().ControlURL(controlURL)
+	browser := wand.New().ControlURL(controlURL)
 	if err := browser.Connect(); err != nil {
 		t.Fatalf("connect: %v", err)
 	}

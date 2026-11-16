@@ -7,15 +7,15 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/go-rod/rod"
+	"github.com/headlesslab/wand"
 	"github.com/mark3labs/mcp-go/mcp"
 
 	"roderik/browser"
 )
 
 func setupMCPTestState(t *testing.T) {
-	Browser = &rod.Browser{}
-	Page = &rod.Page{}
+	Browser = &wand.Browser{}
+	Page = &wand.Page{}
 	browserInitErr = nil
 	Desktop = false
 }
@@ -26,7 +26,7 @@ func TestMCPCaptureScreenshotBinary(t *testing.T) {
 	data := []byte{0x01, 0x02, 0x03}
 	var capturedOpts browser.ScreenshotOptions
 	orig := captureScreenshotFunc
-	captureScreenshotFunc = func(p *rod.Page, opts browser.ScreenshotOptions) (*browser.Result, error) {
+	captureScreenshotFunc = func(p *wand.Page, opts browser.ScreenshotOptions) (*browser.Result, error) {
 		capturedOpts = opts
 		return &browser.Result{Data: data, MimeType: "image/jpeg"}, nil
 	}
@@ -79,7 +79,7 @@ func TestMCPCaptureScreenshotFile(t *testing.T) {
 	output := filepath.Join(dir, "shot.png")
 	data := []byte{0xaa, 0xbb}
 	orig := captureScreenshotFunc
-	captureScreenshotFunc = func(p *rod.Page, opts browser.ScreenshotOptions) (*browser.Result, error) {
+	captureScreenshotFunc = func(p *wand.Page, opts browser.ScreenshotOptions) (*browser.Result, error) {
 		return &browser.Result{Data: data, MimeType: "image/png"}, nil
 	}
 	t.Cleanup(func() { captureScreenshotFunc = orig })
@@ -130,7 +130,7 @@ func TestMCPCapturePDFFile(t *testing.T) {
 	data := []byte("%PDF-1.7")
 	var captured browser.PDFOptions
 	orig := capturePDFFunc
-	capturePDFFunc = func(p *rod.Page, opts browser.PDFOptions) (*browser.Result, error) {
+	capturePDFFunc = func(p *wand.Page, opts browser.PDFOptions) (*browser.Result, error) {
 		captured = opts
 		return &browser.Result{Data: data, MimeType: "application/pdf"}, nil
 	}

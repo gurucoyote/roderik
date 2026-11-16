@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/go-rod/rod"
+	"github.com/headlesslab/wand"
 	"roderik/internal/agent/protocol"
 	"roderik/internal/agent/snapshot"
 )
@@ -20,9 +20,9 @@ func TestHandleSnapshotDesktopRetriesEmptyResult(t *testing.T) {
 		daemonSnapshotPage = prevSnapshotPage
 	})
 
-	pages := []*rod.Page{{}, {}}
+	pages := []*wand.Page{{}, {}}
 	ensureCalls := 0
-	daemonEnsurePage = func(ctx context.Context, session *Session, cfg Config) (*rod.Page, error) {
+	daemonEnsurePage = func(ctx context.Context, session *Session, cfg Config) (*wand.Page, error) {
 		idx := ensureCalls
 		if idx >= len(pages) {
 			idx = len(pages) - 1
@@ -31,10 +31,10 @@ func TestHandleSnapshotDesktopRetriesEmptyResult(t *testing.T) {
 		return pages[idx], nil
 	}
 
-	daemonSnapshotPage = func(page *rod.Page) *rod.Page { return page }
+	daemonSnapshotPage = func(page *wand.Page) *wand.Page { return page }
 
 	snapshotCalls := 0
-	daemonRunSnapshot = func(page *rod.Page, opts snapshot.Options) (snapshot.Result, error) {
+	daemonRunSnapshot = func(page *wand.Page, opts snapshot.Options) (snapshot.Result, error) {
 		snapshotCalls++
 		if !opts.SkipAXEnable {
 			t.Fatalf("expected desktop snapshot to skip accessibility enable")
@@ -76,11 +76,11 @@ func TestHandleSnapshotDesktopFailsAfterEmptyRetry(t *testing.T) {
 		daemonSnapshotPage = prevSnapshotPage
 	})
 
-	daemonEnsurePage = func(ctx context.Context, session *Session, cfg Config) (*rod.Page, error) {
-		return &rod.Page{}, nil
+	daemonEnsurePage = func(ctx context.Context, session *Session, cfg Config) (*wand.Page, error) {
+		return &wand.Page{}, nil
 	}
-	daemonSnapshotPage = func(page *rod.Page) *rod.Page { return page }
-	daemonRunSnapshot = func(page *rod.Page, opts snapshot.Options) (snapshot.Result, error) {
+	daemonSnapshotPage = func(page *wand.Page) *wand.Page { return page }
+	daemonRunSnapshot = func(page *wand.Page, opts snapshot.Options) (snapshot.Result, error) {
 		return snapshot.Result{}, nil
 	}
 

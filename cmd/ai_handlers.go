@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-rod/rod/lib/proto"
+	"github.com/headlesslab/wand/lib/proto"
 	"github.com/mark3labs/mcp-go/mcp"
 	"roderik/browser"
 	duckduck "roderik/duckduck"

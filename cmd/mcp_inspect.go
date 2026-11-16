@@ -3,7 +3,7 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/go-rod/rod/lib/proto"
+	"github.com/headlesslab/wand/lib/proto"
 	"roderik/internal/browserdriver"
 )
 

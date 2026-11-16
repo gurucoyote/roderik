@@ -3,7 +3,7 @@ package cmd
 import (
 	"testing"
 
-	"github.com/go-rod/rod"
+	"github.com/headlesslab/wand"
 )
 
 func TestDesktopLazyInitSkipsStartupForMCP(t *testing.T) {
@@ -27,8 +27,8 @@ func TestDesktopLazyInitSkipsStartupForMCP(t *testing.T) {
 	called := false
 	desktopConnector = func(func(string, ...interface{})) (string, string, error) {
 		called = true
-		Browser = rod.New()
-		Page = &rod.Page{}
+		Browser = wand.New()
+		Page = &wand.Page{}
 		return "ws://fake", "localhost", nil
 	}
 
@@ -57,14 +57,14 @@ func TestNonDesktopLazyInitSkipsStartupForMCP(t *testing.T) {
 	Desktop = false
 
 	called := false
-	prepareBrowserFunc = func() (*rod.Browser, error) {
+	prepareBrowserFunc = func() (*wand.Browser, error) {
 		called = true
-		return rod.New(), nil
+		return wand.New(), nil
 	}
 	newPageForBrowserBackup := newPageForBrowser
 	defer func() { newPageForBrowser = newPageForBrowserBackup }()
-	newPageForBrowser = func(_ *rod.Browser) (*rod.Page, error) {
-		return &rod.Page{}, nil
+	newPageForBrowser = func(_ *wand.Browser) (*wand.Page, error) {
+		return &wand.Page{}, nil
 	}
 
 	RootCmd.PersistentPreRun(mcpCmd, nil)

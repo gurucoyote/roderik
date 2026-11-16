@@ -7,27 +7,26 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/go-rod/rod"
-	"github.com/go-rod/rod/lib/launcher"
-	"github.com/go-rod/rod/lib/launcher/flags"
-	"github.com/go-rod/rod/lib/proto"
-	"github.com/go-rod/stealth"
+	"github.com/headlesslab/wand"
+	"github.com/headlesslab/wand/lib/launcher"
+	"github.com/headlesslab/wand/lib/launcher/flags"
+	"github.com/headlesslab/wand/lib/proto"
 )
 
 // Core object model. Aliases keep every call site's method set unchanged.
 type (
-	Browser                 = rod.Browser
-	Page                    = rod.Page
-	Element                 = rod.Element
-	Pages                   = rod.Pages
-	Mouse                   = rod.Mouse
-	Keyboard                = rod.Keyboard
-	ScrollScreenshotOptions = rod.ScrollScreenshotOptions
+	Browser                 = wand.Browser
+	Page                    = wand.Page
+	Element                 = wand.Element
+	Pages                   = wand.Pages
+	Mouse                   = wand.Mouse
+	Keyboard                = wand.Keyboard
+	ScrollScreenshotOptions = wand.ScrollScreenshotOptions
 )
 
 // Eval keeps rod's JS evaluation helper available without importing the driver
 // directly.
-var Eval = rod.Eval
+var Eval = wand.Eval
 
 // LaunchOptions describes a local browser start. Profile directory and
 // certificate policy are inputs; the lock fallback stays with the caller,
@@ -100,7 +99,7 @@ func Launch(opts LaunchOptions) (*Browser, error) {
 		return nil, fmt.Errorf("launch browser: %w", err)
 	}
 
-	b := rod.New().ControlURL(controlURL)
+	b := wand.New().ControlURL(controlURL)
 	if err := b.Connect(); err != nil {
 		return nil, fmt.Errorf("connect to browser: %w", err)
 	}
@@ -111,7 +110,7 @@ func Launch(opts LaunchOptions) (*Browser, error) {
 // user agent: the driver's default emulation rewrites navigator.userAgent to a
 // Mac string, which is a bot signal and a change to the user's own browser.
 func Attach(wsURL string) (*Browser, error) {
-	b := rod.New().ControlURL(wsURL).NoDefaultDevice()
+	b := wand.New().ControlURL(wsURL).NoDefaultDevice()
 	if err := b.Connect(); err != nil {
 		return nil, fmt.Errorf("connect to %s: %w", wsURL, err)
 	}
@@ -123,10 +122,41 @@ func LookPath() (string, bool) {
 	return launcher.LookPath()
 }
 
-// NewPage opens a blank page, optionally with the stealth patch applied.
+// stealthPatch hides the two signals a headless browser leaks most cheaply:
+// navigator.webdriver and the missing chrome object. It is our own patch, not a
+// port of go-rod/stealth, which pulls in a 187k puppeteer-extra payload.
+const stealthPatch = `(() => {
+  Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
+  if (!window.chrome) { window.chrome = {}; }
+  if (!window.chrome.runtime) { window.chrome.runtime = {}; }
+  Object.defineProperty(navigator, 'languages', {get: () => ['de-DE', 'de', 'en']});
+  const pluginData = [
+    {name: 'PDF Viewer', filename: 'internal-pdf-viewer'},
+    {name: 'Chrome PDF Viewer', filename: 'internal-pdf-viewer'},
+    {name: 'Chromium PDF Viewer', filename: 'internal-pdf-viewer'},
+  ];
+  Object.defineProperty(navigator, 'plugins', {get: () => pluginData});
+  const originalQuery = window.navigator.permissions && window.navigator.permissions.query;
+  if (originalQuery) {
+    window.navigator.permissions.query = (parameters) =>
+      parameters && parameters.name === 'notifications'
+        ? Promise.resolve({state: Notification.permission})
+        : originalQuery(parameters);
+  }
+})()`
+
+// NewPage opens a blank page, optionally with the stealth patch applied before
+// the first navigation.
 func NewPage(b *Browser, withStealth bool) (*Page, error) {
-	if withStealth {
-		return stealth.Page(b)
+	page, err := b.Page(proto.TargetCreateTarget{URL: "about:blank"})
+	if err != nil {
+		return nil, err
 	}
-	return b.Page(proto.TargetCreateTarget{URL: "about:blank"})
+	if !withStealth {
+		return page, nil
+	}
+	if _, err := page.EvalOnNewDocument(stealthPatch); err != nil {
+		return nil, fmt.Errorf("apply stealth patch: %w", err)
+	}
+	return page, nil
 }

@@ -3,7 +3,7 @@ package cmd
 import (
 	"testing"
 
-	"github.com/go-rod/rod"
+	"github.com/headlesslab/wand"
 )
 
 func TestEnsurePageEventHandlersRegistersOncePerPage(t *testing.T) {
@@ -11,7 +11,7 @@ func TestEnsurePageEventHandlersRegistersOncePerPage(t *testing.T) {
 	defer func() { registerPageEvents = originalRegister }()
 
 	registerCalls := 0
-	registerPageEvents = func(*rod.Page) {
+	registerPageEvents = func(*wand.Page) {
 		registerCalls++
 	}
 
@@ -20,7 +20,7 @@ func TestEnsurePageEventHandlersRegistersOncePerPage(t *testing.T) {
 	pageEventID = pageIdentity{}
 	pageEventMu.Unlock()
 
-	page := &rod.Page{TargetID: "target-1", SessionID: "session-1"}
+	page := &wand.Page{TargetID: "target-1", SessionID: "session-1"}
 	ensurePageEventHandlers(page)
 	ensurePageEventHandlers(page)
 
@@ -28,13 +28,13 @@ func TestEnsurePageEventHandlersRegistersOncePerPage(t *testing.T) {
 		t.Fatalf("expected registerPageEvents to be called once, got %d", registerCalls)
 	}
 
-	clone := &rod.Page{TargetID: "target-1", SessionID: "session-1"}
+	clone := &wand.Page{TargetID: "target-1", SessionID: "session-1"}
 	ensurePageEventHandlers(clone)
 	if registerCalls != 1 {
 		t.Fatalf("expected identical target/session to reuse listeners, got %d calls", registerCalls)
 	}
 
-	ensurePageEventHandlers(&rod.Page{TargetID: "target-2", SessionID: "session-2"})
+	ensurePageEventHandlers(&wand.Page{TargetID: "target-2", SessionID: "session-2"})
 	if registerCalls != 2 {
 		t.Fatalf("expected registerPageEvents to be called for new page, got %d", registerCalls)
 	}
