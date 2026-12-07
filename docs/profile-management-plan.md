@@ -78,14 +78,12 @@ This document captures the planned improvements for handling Chrome/Chromium pro
 
 ## Testing Strategy
 
-- Unit tests for profile enumeration and `Local State` parsing.
-- Tests for new flag parsing logic.
-- Integration test (tagged) that simulates the survey prompt via injected stdin.
-- Manual validation: run `./cache-and-test.sh`, then `roderik --desktop` on both Linux (headless) and Windows builds to exercise the interactive prompt.
+- The `survey`-based interactive selection was removed with the 2026-12 slimming; profiles are chosen with `--profile` on `agent-daemon`, `agent-client` and `mcp-desktop`.
+- Manual validation: run `./cache-and-test.sh`, then `roderik agent-client --desktop --profile <name> open https://example.com` on a Windows desktop session.
 
 ### MCP Mode
 
-- The MCP server (`roderik --desktop mcp ...`) never invokes the interactive profile selector. Provide the profile via `--profile` when attaching to Windows Chrome, otherwise the default `Roderik` directory is used silently.
+- The MCP servers have no profile selector. Provide the profile via `--profile` on `roderik.exe mcp-desktop` when attaching to Windows Chrome, otherwise the default `Roderik` directory is used silently.
 
 ## Known Issues (October 2025)
 

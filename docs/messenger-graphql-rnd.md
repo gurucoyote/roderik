@@ -1,5 +1,7 @@
 # Messenger Voice Messages – GraphQL R&D Notes
 
+_Stand 2025; Befehle auf den Stand 2026-12 gebracht. Inhaltlich eine historische Notiz._
+
 ## User Story
 
 - As an operator using the MCP Messenger playbooks, I want a more reliable way to label and download voice messages from a Messenger thread so that:
@@ -14,7 +16,7 @@
   - Treat DevTools network logging as an observation tool over the live browser, not as a client.
 - **Stay within the current MCP model**
   - Continue to rely on:
-    - `gui-browser/load_url`, `head`, and `run_js` for DOM‑side inspection.
+    - `agent_run` with `load_url` and `run_js`, plus `snapshot` for DOM-side inspection.
     - `network_set_logging`, `network_list`, and `network_save` for network capture and persistence.
   - Do not introduce separate headless clients, custom access tokens, or direct GraphQL POSTs.
 - **Schema and operations can change**
@@ -54,7 +56,7 @@ This is intended as a manual/assisted R&D script using existing tools (no new co
 ### 1. Prepare the Session
 
 - Start a normal roderik session against Facebook:
-  - `roderik https://www.facebook.com/messages`
+  - `./roderik agent-client open https://www.facebook.com/messages`
 - Ensure:
   - The desired Messenger thread is open and visible.
   - You can see at least a few voice messages in the current viewport.
@@ -63,7 +65,7 @@ This is intended as a manual/assisted R&D script using existing tools (no new co
 
 - Turn on network logging using the existing playbook commands:
   - `network_set_logging` with `{"enabled":true}` or
-  - CLI helper: `roderik netlog enable`
+  - CLI helper: `roderik agent-client network-set-logging --enabled true`
 - Confirm that:
   - Requests and responses start appearing for page navigation, static assets, and Messenger background traffic.
 

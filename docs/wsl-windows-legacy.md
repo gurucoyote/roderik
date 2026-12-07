@@ -1,8 +1,10 @@
 # Legacy WSL-to-Windows Chrome Attachment
 
+_Historisch. Der direkte Aufruf `roderik --desktop <url>` ist entfernt; aktuell ist `agent-client --desktop` beziehungsweise `roderik.exe mcp-desktop`._
+
 These steps document the original workflow for running Roderik inside WSL2 while launching and controlling the Windows Chrome browser. They remain here for historical reference in case the native Windows binary flow is unavailable. You can still rely on them when you need to attach to an existing Windows Chrome profile from WSL2.
 
-1. Run `roderik --desktop <url>` from WSL2. The CLI launches Windows Chrome via `cmd.exe` with `--remote-debugging-port=9222`, `--remote-debugging-address=0.0.0.0`, and a dedicated `WSL2` user-data directory under `%USERPROFILE%\AppData\Local\Google\Chrome\User Data\WSL2`.
+1. Run `roderik agent-client --desktop open <url>` from WSL2 (früher: `roderik --desktop <url>`). The CLI launches Windows Chrome via `cmd.exe` with `--remote-debugging-port=9222`, `--remote-debugging-address=0.0.0.0`, and a dedicated `WSL2` user-data directory under `%USERPROFILE%\AppData\Local\Google\Chrome\User Data\WSL2`.
 2. Ensure the DevTools port is reachable from WSL:
    - Allow inbound TCP on port 9222 through the Windows Firewall, e.g. `New-NetFirewallRule -Direction Inbound -Protocol TCP -LocalPort 9222 -RemoteAddress <WSL_IP>`.
    - If Chrome binds only to `127.0.0.1`, forward the port using `netsh interface portproxy`, SSH port forwarding, or similar tools.

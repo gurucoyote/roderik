@@ -28,9 +28,9 @@ When removing a `Must*`, propagate the resulting error back through the command/
 
 Captured originally in `mcp-navigation.txt` (2025‑10‑07).
 
-- [x] Guard against duplicate `Page.EachEvent` listeners when `load_url` is called repeatedly from MCP clients.
-- [ ] Expose the CLI DOM navigation helpers (`search`, `head`, `next`, `prev`, `elem`, etc.) as MCP tools while holding `pageMu` via `withPage`.
-- [ ] Revisit the `RODERIK_ENABLE_LOAD_URL` gate—consider enabling `load_url` by default (or removing the environment flag entirely) for MCP-first workflows.
+- [x] Guard against duplicate `Page.EachEvent` listeners when a page is loaded repeatedly from MCP clients.
+- [x] Expose the old CLI DOM navigation helpers (`search`, `head`, `next`, `prev`, `elem`, ...) as MCP tools: the helpers and the REPL that hosted them were removed with the 2026-12 slimming; the daemon exposes `snapshot`, `click`, `find-best` and `act` instead.
+- [x] `RODERIK_ENABLE_LOAD_URL`: the environment gate is gone together with the legacy MCP tool surface. `load_url` is a normal `agent_run` command again.
 
 ## Code Review Follow-Ups
 

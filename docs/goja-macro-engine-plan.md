@@ -3,6 +3,8 @@
 Stand: 30.07.2026
 Inspiriert von: AIMyAPI (QuickJS-Sandbox-Pattern), Runline (204-Plugin-Architektur)
 
+_Eine Plandatei aus der Bauzeit. Die Umsetzung nennt die Navigationsfunktion `open(url)` statt `load_url`; die Engine ist seit Dezember 2026 ausdrücklich Teil des Kerns._
+
 ## Motivation
 
 Heute steuern LLMs Roderik per Command-Bus: JEDE Aktion ist ein separater

@@ -2,7 +2,7 @@
 
 ## Status Note
 
-This document describes the dedicated CLI client/daemon architecture. Current MCP behavior is related but separate:
+This document describes the dedicated CLI client/daemon architecture. The interactive REPL it replaced was removed in December 2026. Current MCP behavior is related but separate:
 - `roderik mcp-headless` and `roderik.exe mcp-desktop` are dedicated single-backend MCP servers.
 - The compatibility `roderik mcp` command starts the headless server.
 - In production, MCP browser commands still route through the client/daemon transport rather than bypassing it entirely.
