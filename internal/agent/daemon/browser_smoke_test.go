@@ -196,13 +196,15 @@ func TestBrowserSmoke(t *testing.T) {
 		if err := page.Timeout(20 * time.Second).WaitLoad(); err != nil {
 			t.Fatalf("wait load: %v", err)
 		}
-		res, err := page.Eval(`() => ({webdriver: navigator.webdriver, chrome: typeof window.chrome})`)
+		// False is what a normal Chrome reports and what the launch switch
+		// produces; only true has to be hidden.
+		res, err := page.Eval(`() => ({webdriverIsTrue: navigator.webdriver === true, chrome: typeof window.chrome})`)
 		if err != nil {
 			t.Fatalf("eval: %v", err)
 		}
 		got := res.Value.Map()
-		if v, ok := got["webdriver"]; ok && v.Str() != "" {
-			t.Errorf("navigator.webdriver = %q, want undefined", v.Str())
+		if got["webdriverIsTrue"].Bool() {
+			t.Error("navigator.webdriver === true on a stealth page")
 		}
 		if got["chrome"].Str() != "object" {
 			t.Errorf("typeof window.chrome = %q, want object", got["chrome"].Str())

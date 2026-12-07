@@ -115,3 +115,54 @@ wahr. Commit 981bfca.
 Gelesen, nicht gebaut: kein Go-Build gegen unrevealed, keine
 Fingerprint-Messung, kein Lauf gegen CreepJS. Die Aussagen zu den Skripten sind
 aus dem Quelltext, die zu roderiks Patch aus `driver.go`.
+
+Hinweis: der Satz "keine Fingerprint-Messung" gilt nur für diese Prüfung; die
+Messung für roderik-80j steht im nächsten Abschnitt.
+
+## Messung 2026-12-07 (roderik-80j)
+
+Messkopf: `internal/browserdriver/vectors_browser_test.go`, Test
+`TestMeasureStealthVectors`, gated mit RODERIK_RUN_BROWSER_TESTS=1, headless,
+Chrome 144.0.7559.132. Werte ohne und mit Seiten-Patch, gleicher Browser.
+
+Was Chrome selbst meldet (ohne Patch):
+- webdriver false (der Starts-Schalter tut es)
+- languages en-US,en; locale en-US; Zeitzone Europe/Berlin
+- hardwareConcurrency 22; deviceMemory undefined; maxTouchPoints 0
+- plugins 5; window.chrome ein Objekt; permissions.query native
+- Canvas stabil: 2290 Zeichen, zweimal identisch
+- WebGL: gar kein Kontext in headless, getParameter liefert nichts
+
+Entscheidung je Vektor, aus diesen Zahlen:
+- WebGL (Vendor/Renderer): abgelehnt. In headless gibt es keinen Kontext, den
+  man fälschen könnte; ein erfundener Intel-String wäre ein neuer Widerspruch.
+  Auf dem Desktop hängt der echte Renderer dran.
+- Hardware (cpu, mem, touch): abgelehnt. 22, undefined, 0 sind stimmig; ein
+  erfundener Wert wäre eine Lüge ohne Nutzen.
+- Canvas-Rauschen: abgelehnt. Das Bild ist deterministisch und zweimal gleich;
+  Rauschen würde Screenshot, PDF und den Doppelaufruf-Vergleich brechen.
+- Function.prototype.toString: abgelehnt. Statt die eigenen Patches zu
+  verstecken, ist die Fläche jetzt kleiner.
+- plugins: unser Patch hat 5 auf 3 geschrumpft, also einen echten Wert
+  verfälscht. Override entfernt.
+- languages: unser Patch setzte de-DE,de,en, während Intl auf en-US blieb; ein
+  selbst gebauter Widerspruch. Override entfernt, echte Liste bleibt.
+- permissions.query: unser Patch war wirkungslos (der echte Wert ist schon
+  native), entfernt.
+- webdriver: der Patch setzt jetzt nur noch, wenn der Wert wahr ist; bei false
+  bleibt alles unberührt, damit kein eigenes Property den Patch verrät.
+
+Nebenbefund, der mehr wert war als jeder neue Vektor: `Launch` rief
+`NoDefaultDevice` nicht auf. Der Browser meldete
+"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ... Chrome/114.0.0.0" bei
+navigator.platform "Linux x86_64" und einem echten Chrome 144. Jetzt:
+"HeadlessChrome/144.0.0.0 ... X11; Linux x86_64".
+
+Offen, eigener Vektor auf Startebene: der User-Agent enthält in headless
+"HeadlessChrome". Das ist kein JS-Patch, sondern eine Startfrage
+(Headless-Variante oder --user-agent); nicht umgesetzt.
+
+Abnahme, die daraus wurde: `TestStealthPatchKeepsRealValues` vergleicht beide
+Seiten über alle Werte und schlägt fehl, sobald der Patch einen echten Wert
+ändert. Rotnachweis geführt: languages-Override wieder eingesetzt, Test rot mit
+"de-DE,de,en gegen en-US,en".

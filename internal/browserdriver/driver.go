@@ -112,7 +112,10 @@ func Launch(opts LaunchOptions) (*Browser, error) {
 		return nil, fmt.Errorf("launch browser: %w", err)
 	}
 
-	b := wand.New().ControlURL(controlURL)
+	// NoDefaultDevice keeps the real user agent. Without it the driver reports
+	// "Macintosh ... Chrome/114" for a Chrome on Linux (measured 2026-12-07),
+	// a contradiction next to navigator.platform and the real major version.
+	b := wand.New().ControlURL(controlURL).NoDefaultDevice()
 	if err := b.Connect(); err != nil {
 		return nil, fmt.Errorf("connect to browser: %w", err)
 	}
@@ -137,27 +140,19 @@ func LookPath() (string, bool) {
 	return launcher.LookPath()
 }
 
-// stealthPatch hides the two signals a headless browser leaks most cheaply:
-// navigator.webdriver and the missing chrome object. It is our own patch, not a
-// port of go-rod/stealth, which pulls in a 187k puppeteer-extra payload.
+// stealthPatch hides a true webdriver marker and a missing chrome object. It
+// is our own patch, not a port of go-rod/stealth (which pulls in a 187k
+// puppeteer-extra payload). Measured with TestMeasureStealthVectors: the
+// launched browser already reports webdriver=false, chrome as an object and a
+// five-entry plugin list. Overriding languages, plugins or permissions changed
+// those real values instead of hiding a signal, so the patch touches nothing
+// that Chrome reports correctly.
 const stealthPatch = `(() => {
-  Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
+  if (navigator.webdriver) {
+    Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
+  }
   if (!window.chrome) { window.chrome = {}; }
   if (!window.chrome.runtime) { window.chrome.runtime = {}; }
-  Object.defineProperty(navigator, 'languages', {get: () => ['de-DE', 'de', 'en']});
-  const pluginData = [
-    {name: 'PDF Viewer', filename: 'internal-pdf-viewer'},
-    {name: 'Chrome PDF Viewer', filename: 'internal-pdf-viewer'},
-    {name: 'Chromium PDF Viewer', filename: 'internal-pdf-viewer'},
-  ];
-  Object.defineProperty(navigator, 'plugins', {get: () => pluginData});
-  const originalQuery = window.navigator.permissions && window.navigator.permissions.query;
-  if (originalQuery) {
-    window.navigator.permissions.query = (parameters) =>
-      parameters && parameters.name === 'notifications'
-        ? Promise.resolve({state: Notification.permission})
-        : originalQuery(parameters);
-  }
 })()`
 
 // NewPage opens a blank page, optionally with the stealth patch applied before
