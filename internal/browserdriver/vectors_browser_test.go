@@ -3,6 +3,8 @@ package browserdriver
 import (
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -59,7 +61,10 @@ func launchGated(t *testing.T) *Browser {
 	if !found {
 		t.Skip("no browser available")
 	}
-	b, err := Launch(LaunchOptions{Bin: bin, UserDataDir: t.TempDir(), Headless: true})
+	// Headless is the CI shape; RODERIK_PROBE_HEADED=1 measures the same
+	// vectors in a real window, which is what the desktop path attaches to.
+	headless := os.Getenv("RODERIK_PROBE_HEADED") != "1"
+	b, err := Launch(LaunchOptions{Bin: bin, UserDataDir: t.TempDir(), Headless: headless})
 	if err != nil {
 		t.Fatalf("launch: %v", err)
 	}
@@ -126,6 +131,98 @@ func TestStealthPatchKeepsRealValues(t *testing.T) {
 			t.Errorf("%s: stealth page = %q, unpatched page = %q; the patch must not invent values", k, got, want)
 		}
 	}
+}
+
+// The desktop path does not launch Chrome, it attaches to the user's own
+// browser. This test does the same on a browser started by hand, without any
+// of our flags: the attach must not emulate a device, and the page patch must
+// not change a value such a browser reports correctly.
+func TestAttachKeepsDesktopBrowserIntact(t *testing.T) {
+	b := attachPlainChrome(t)
+	off := openProbe(t, b, false)
+	on := openProbe(t, b, true)
+
+	if ua := off["ua"]; strings.Contains(ua, "Macintosh") || strings.Contains(ua, "HeadlessChrome") {
+		t.Errorf("attached browser reports an emulated user agent: %q", ua)
+	}
+	if strings.Contains(off["platform"], "Linux") && !strings.Contains(off["ua"], "Linux") {
+		t.Errorf("platform says Linux, user agent says %q", off["ua"])
+	}
+	t.Logf("desktop-shaped browser: glUnmaskedRenderer=%q webdriver=%q", off["glUnmaskedRenderer"], off["webdriver"])
+	// A Chrome started with an open debug port reports webdriver=true; hiding
+	// that is the one change the patch is for on this path. Every other value
+	// must stay as the browser reports it.
+	for k, want := range off {
+		if k == "webdriver" {
+			if got := on[k]; got == "true" {
+				t.Errorf("webdriver still true on a stealth page")
+			}
+			continue
+		}
+		if got := on[k]; got != want {
+			t.Errorf("%s: stealth page = %q, plain page = %q; the patch must not invent values on a real browser", k, got, want)
+		}
+	}
+}
+
+func attachPlainChrome(t *testing.T) *Browser {
+	t.Helper()
+	if os.Getenv("RODERIK_RUN_BROWSER_TESTS") != "1" {
+		t.Skip("set RODERIK_RUN_BROWSER_TESTS=1 to run browser tests")
+	}
+	bin, found := LookPath()
+	if !found {
+		t.Skip("no browser available")
+	}
+	// Not t.TempDir: Chrome keeps writing its profile for a moment after the
+	// kill, and RemoveAll then fails inside cleanup while every assertion
+	// passed. Remove with retries after the process is gone.
+	dir, err := os.MkdirTemp("", "roderik-desktop-")
+	if err != nil {
+		t.Fatalf("profile dir: %v", err)
+	}
+	// --remote-debugging-port=0 lets Chrome pick a port and write it, with the
+	// WebSocket path, into DevToolsActivePort. That is how a normally started
+	// Chrome is found, without pinning a port.
+	cmd := exec.Command(bin, "--user-data-dir="+dir, "--remote-debugging-port=0", "--no-sandbox", "--no-first-run")
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start browser: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_, _ = cmd.Process.Wait()
+		for i := 0; i < 50; i++ {
+			if err := os.RemoveAll(dir); err == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Logf("profile dir still busy, left behind: %s", dir)
+	})
+
+	portFile := filepath.Join(dir, "DevToolsActivePort")
+	var wsURL string
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(portFile)
+		if err == nil {
+			lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+			if len(lines) >= 2 {
+				wsURL = "ws://127.0.0.1:" + strings.TrimSpace(lines[0]) + strings.TrimSpace(lines[1])
+				break
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if wsURL == "" {
+		t.Fatalf("no DevToolsActivePort in %s", dir)
+	}
+	b, err := Attach(wsURL)
+	if err != nil {
+		t.Fatalf("attach %s: %v", wsURL, err)
+	}
+	t.Cleanup(func() { _ = b.Close() })
+	return b
 }
 
 // The launcher's default device emulation reports a Mac with Chrome 114 for a

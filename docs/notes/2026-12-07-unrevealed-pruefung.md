@@ -166,3 +166,39 @@ Abnahme, die daraus wurde: `TestStealthPatchKeepsRealValues` vergleicht beide
 Seiten über alle Werte und schlägt fehl, sobald der Patch einen echten Wert
 ändert. Rotnachweis geführt: languages-Override wieder eingesetzt, Test rot mit
 "de-DE,de,en gegen en-US,en".
+
+## Nachtrag: der Desktop-Weg (2026-12-07, nach Martins Hinweis)
+
+roderik hat zwei Wege. Der Daemon startet selbst, immer headless
+(`daemon.go:3356`). Der Desktop-Modus startet nichts, er hängt sich per Attach
+an den Chrome des Nutzers (`internal/desktop/desktop.go:624`). Die Messung oben
+war nur der erste Weg; hier der zweite.
+
+Desktop-nah gemessen: ein Chromium von Hand gestartet, ohne unsere Flags, mit
+`--remote-debugging-port=0`, dann `Attach` über die `DevToolsActivePort`-Datei.
+Ergebnis:
+- navigator.webdriver ist true. Ein Chrome mit offenem Debug-Port behauptet
+  das von sich aus. Genau dafür ist der Seiten-Patch da, und der neue
+  "nur wenn wahr"-Griff tut es: im Stealth-Page dann undefined statt true,
+  sonst bleibt alles, wie es ist.
+- User-Agent echt, kein Macintosh, kein HeadlessChrome (mit Fenster).
+- Alle anderen Werte bleiben durch den Patch unberührt; Abnahme ist
+  `TestAttachKeepsDesktopBrowserIntact`, Rotnachweis geführt (webdriver-Block
+  entfernt, Test rot).
+- WebGL war in dieser Umgebung nicht verfügbar, auch ohne unsere Flags; das
+  liegt am Chromium unter WSLg, nicht an roderik.
+
+Was der Start-Weg dadurch als Unterschied zeigt, alles aus unseren Flags:
+- headless trägt der User-Agent "HeadlessChrome", mit Fenster nicht.
+- WebGL fehlt komplett, solange `disable-gpu` gesetzt ist. Gemessen: ohne
+  `disable-gpu` hat auch headless WebGL, Renderer "ANGLE (Google, Vulkan 1.3.0
+  (SwiftShader Device (Subzero)), SwiftShader driver)". Eine Seite kann ein
+  fehlendes WebGL feststellen; SwiftShader ist zwar auch ein Merkmal, aber
+  ein selteneres.
+- Bildschirmgröße kommt aus dem Display (headless 800x600, mit Fenster
+  1920x1200).
+
+Für die Vektorentscheidung ändert das nichts, es bestätigt sie: auf dem
+Desktop liegen echte Werte vor, und die gehören nicht gefälscht. Neu ist nur,
+dass unser Start zwei Dinge vom echten Chrome unterscheidet (UA-Zusatz,
+WebGL), und das sind Startfragen, keine JS-Vektoren.
