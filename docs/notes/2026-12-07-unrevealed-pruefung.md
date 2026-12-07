@@ -99,6 +99,17 @@ Urheberrecht an einer Chrome-Option); für die Skripte wäre es eine.
 3. unrevealed nicht als Abhängigkeit, aber als Vorlage zitieren: Datei und
    Commit in den Ticket-Body, damit die nächste Sitzung nicht neu sucht.
 
+## Nachtrag 2026-12-07: der Schalter steckt auch in wand selbst
+
+Bei der Umsetzung von roderik-0mr gemessen: wand's Launcher legt
+`--enable-automation` in seine Voreinstellungen
+(`lib/launcher/launcher.go:135` im Modul, Version v0.1.0-rc.4). Eine
+Flagliste allein hätte also nichts geändert; der Launcher muss den Schalter
+zusätzlich löschen (`Launcher.Delete`). Beides ist jetzt drin, und der
+Smoke-Subtest `webdriver-without-page-patch` zeigt den Unterschied am echten
+Chrome: mit dem Schalter ist `navigator.webdriver === true` falsch, ohne ihn
+wahr. Commit 981bfca.
+
 ## Grenzen dieser Prüfung
 
 Gelesen, nicht gebaut: kein Go-Build gegen unrevealed, keine
