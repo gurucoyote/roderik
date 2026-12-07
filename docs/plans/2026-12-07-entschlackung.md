@@ -2,9 +2,10 @@
 
 Stand: 2026-12-07
 Referenzbericht: `docs/plans/2026-12-07-entschlackung-bericht.md`
-Tickets: Task 1 = roderik-c1z, Task 2 = roderik-tyh, Task 3 = roderik-3tp, Task 4 = roderik-4g5, Task 5 = roderik-h2m, Task 6 = roderik-k52, Task 7 = roderik-529, Task 8 = roderik-c4y, Task 9 = roderik-76m, Task 10 = roderik-wor
+Status: Task 1 und Task 2 entfallen (Makro bleibt), Task 3 ist erledigt.
+Tickets: Task 1 = roderik-c1z (entfällt), Task 2 = roderik-tyh, Task 3 = roderik-3tp, Task 4 = roderik-4g5, Task 5 = roderik-h2m, Task 6 = roderik-k52, Task 7 = roderik-529, Task 8 = roderik-c4y, Task 9 = roderik-76m, Task 10 = roderik-wor
 
-**Ziel:** AI-Modus, REPL-Modus, jede LLM-Konfiguration, goja-Makro-Engine sowie die daran hängende Legacy-MCP- und Legacy-Root-CLI-Schicht aus `/root/roderik` entfernen, ohne den Kern (`agent-client`, `agent-daemon`, `mcp-headless`, `mcp-desktop`, `mcp`, `browser/`, `duckduck/`, `yttrans`) zu beschädigen.
+**Ziel:** AI-Modus, REPL-Modus, jede LLM-Konfiguration sowie die daran hängende Legacy-MCP- und Legacy-Root-CLI-Schicht aus `/root/roderik` entfernen, ohne den Kern (`agent-client`, `agent-daemon`, `mcp-headless`, `mcp-desktop`, `mcp`, `browser/`, `duckduck/`, `yttrans`) zu beschädigen. Die goja-Makro-Engine bleibt ausdrücklich erhalten (Entscheidung Martin, 2026-12-07).
 
 **Reihenfolge-Prinzip:** Blätter zuerst. Nach jedem einzelnen Task kompiliert das gesamte Modul sauber (`go build ./...` und `go vet ./...` grün).
 
@@ -20,9 +21,9 @@ Tickets: Task 1 = roderik-c1z, Task 2 = roderik-tyh, Task 3 = roderik-3tp, Task 
 
 | Task | Thema | Gelöschte Dateien | Geänderte Dateien | ~Entfernte LOC |
 |---|---|---|---|---|
-| 1 | `internal/macro/` und Blank-Import in `main.go` entfernen | 3 | 1 | ~1.525 |
-| 2 | Makro-Verdrahtung aus Daemon, Client-Parser und MCP entfernen | 0 | 5 | ~65 |
-| 3 | `cmd/mcp.go` von `aitools` und Legacy-MCP-Tools befreien | 3 | 1 | ~860 |
+| 1 | entfällt: Makro-Engine bleibt | 0 | 0 | 0 |
+| 2 | entfällt: Makro-Verdrahtung bleibt | 0 | 0 | 0 |
+| 3 | `cmd/mcp.go` von `aitools` und Legacy-MCP-Tools befreien (erledigt) | 3 | 1 | ~860 |
 | 4 | REPL-Einstieg, `cmd/repl*` und reine REPL-Cobra-Wrapper entfernen | 9 | 4 | ~1.560 |
 | 5 | `cmd/ai*` und komplettes `internal/ai/` entfernen | 18 | 0 | ~4.255 |
 | 6 | Verwaiste Legacy-MCP- und Legacy-Browser-Helfer in `cmd/` entfernen | 12 | 0 | ~1.750 |
@@ -31,71 +32,19 @@ Tickets: Task 1 = roderik-c1z, Task 2 = roderik-tyh, Task 3 = roderik-3tp, Task 
 | 9 | `go.mod` / `go.sum` bereinigen + Windows-Cross-Compile prüfen | 0 | 2 | ~20 |
 | 10 | AI-/REPL-/Makro-Doku bereinigen, `README.md` und `AGENTS.md` anpassen | 11 | 2 | Doku |
 
-Summe Go-Code: ca. **14.033 Zeilen** entfernt (60 Go-Dateien gelöscht).
+Summe Go-Code (gemessen am Arbeitsstand): rund **11.900 Zeilen** in 53 Dateien noch offen, dazu `cmd/root.go` von 1.505 auf etwa 45 Zeilen. Task 3 ist mit rund 900 Zeilen bereits umgesetzt.
 
 ---
 
 ## Aufgaben im Detail
 
-### Task 1 (roderik-c1z): Paket `internal/macro` und Blank-Import in `main.go` entfernen
+### Task 1 (roderik-c1z): entfällt
 
-**Ziel:** Die goja-Makro-Engine als eigenständiges Blatt entfernen. `daemon.go` behandelt `macroHandler == nil` bereits sicher, daher bleibt der Build sofort grün.
+Die goja-Makro-Engine bleibt im Projekt. `internal/macro/`, der Blank-Import in `main.go` und die Testdatei bleiben unverändert. Die frühere Fassung dieses Tasks wurde am 2026-12-07 mit Commit 8114f4e zurückgenommen.
 
-**Dateien:**
-- Bearbeiten: `main.go:8-9`
-- Löschen: `internal/macro/engine.go` (850 LOC), `internal/macro/sandbox.go` (63 LOC), `internal/macro/engine_test.go` (609 LOC)
+### Task 2 (roderik-tyh): entfällt
 
-**Änderungen:**
-1. In `main.go` den Kommentar und Blank-Import `_ "roderik/internal/macro"` (Zeilen 8-9) entfernen.
-2. Verzeichnis `internal/macro/` vollständig entfernen.
-
-**Prüfbefehl:**
-```bash
-go build ./... && go vet ./...
-```
-
-**Erwartetes Ergebnis:** Exit-Code 0, keine Ausgabe. `go list ./...` listet `roderik/internal/macro` nicht mehr auf.
-
-**Geschätzt entfernt:** 3 Dateien gelöscht, 1 bearbeitet, ~1.525 LOC.
-
----
-
-### Task 2 (roderik-tyh): Makro-Verdrahtung aus Daemon, Client-Parser und MCP-Registry entfernen
-
-**Ziel:** Alle verbleibenden Aufruf-, Parser- und Hilfe-Stellen der `macro`-Aktion entfernen.
-
-**Dateien:**
-- Bearbeiten: `internal/agent/daemon/daemon.go:76-82,586-590,602-606,733`
-- Bearbeiten: `internal/agent/client/parse.go:95-96,720-733`
-- Bearbeiten: `cmd/agent_client.go:209`
-- Bearbeiten: `cmd/mcp_agent_help.go:566-580`
-- Bearbeiten: `cmd/mcp_agent_run.go:239-244`
-
-**Änderungen:**
-1. In `internal/agent/daemon/daemon.go`:
-   - `macroHandler` und `RegisterMacroHandler` (Zeilen 76-82) entfernen.
-   - `case "macro":` im `dispatchRequest`-Switch (Zeilen 586-590) entfernen.
-   - `DispatchRequestUnlocked` (Zeilen 602-606) entfernen (vorher per Suche bestätigen, dass kein anderer Aufrufer existiert).
-   - `"macro",` aus `SupportedActions()` (Zeile 733) entfernen.
-2. In `internal/agent/client/parse.go`:
-   - `case "macro":` (Zeilen 95-96) und `func parseMacro` (Zeilen 720-733) entfernen.
-3. In `cmd/agent_client.go`:
-   - Eintrag `{Action: "macro", ...}` (Zeile 209) aus `agentClientActionHelpRegistry()` entfernen.
-4. In `cmd/mcp_agent_help.go`:
-   - Eintrag `{Command: "macro", ...}` (Zeilen 566-580) aus `mcpAgentCommandRegistry()` entfernen.
-5. In `cmd/mcp_agent_run.go`:
-   - `case "macro":` (Zeilen 239-244) aus `runMCPAgentRunTool` entfernen.
-
-**Prüfbefehl:**
-```bash
-go build ./... && go vet ./...
-```
-
-**Erwartetes Ergebnis:** Exit-Code 0, keine Ausgabe. `grep -rn '"macro"' cmd/ internal/` liefert keine Produktivtreffer mehr.
-
-**Geschätzt entfernt:** 5 Dateien bearbeitet, ~65 LOC.
-
----
+Die Makro-Verdrahtung bleibt vollständig: `RegisterMacroHandler` und `case "macro"` im Daemon, `parseMacro` im Client, die macro-Einträge in `cmd/agent_client.go`, `cmd/mcp_agent_help.go` und `cmd/mcp_agent_run.go`. Ebenfalls mit 8114f4e zurückgenommen.
 
 ### Task 3 (roderik-3tp): `cmd/mcp.go` von `roderik/internal/ai/tools` und der Legacy-MCP-Oberfläche befreien
 
@@ -291,32 +240,26 @@ go build ./... && go vet ./...
 go build ./... && go vet ./... && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o /dev/null .
 ```
 
-**Erwartetes Ergebnis:** Exit-Code 0 für alle drei Prüfungen. `go.mod` enthält weder `dop251/goja`, `chzyer/readline`, `AlecAivazis/survey`, `golang.org/x/term` noch `golang.org/x/text`.
+**Erwartetes Ergebnis:** Exit-Code 0 für alle drei Prüfungen. `go.mod` enthält weder `chzyer/readline`, `AlecAivazis/survey`, `golang.org/x/term` noch `golang.org/x/text`; `dop251/goja` bleibt für die Makro-Engine.
 
 **Geschätzt entfernt:** ~20 Zeilen in `go.mod`, entsprechende Einträge in `go.sum`.
 
 ---
 
-### Task 10 (roderik-wor): AI-/REPL-/Makro-Dokumentation bereinigen und `README.md` / `AGENTS.md` aktualisieren
+### Task 10 (roderik-wor): AI- und REPL-Dokumentation bereinigen und `README.md` / `AGENTS.md` aktualisieren
 
-**Ziel:** Veraltete AI-/LLM-/REPL-/Makro-Dokumentation und Beispiel-Konfigurationen entfernen sowie die Einstiegsdokumente an den verschlankten Stand anpassen.
+**Ziel:** Veraltete AI-/LLM-/REPL-Dokumentation und Beispiel-Konfigurationen entfernen sowie die Einstiegsdokumente an den verschlankten Stand anpassen. Die Makro-Dokumentation bleibt, weil die Engine bleibt.
 
 **Dateien:**
 - Löschen:
   - `docs/ai-profiles.md`
   - `docs/ai-profiles.example.json`
   - `docs/ai-chat-plan.md`
-  - `docs/goja-macro-engine-plan.md`
-  - `docs/goja-macro-engine-phase2-plan.md`
-  - `docs/goja-macro-engine-poc-plan.md`
-  - `docs/goja-macro-engine-poc-task-breakdown.md`
-  - `docs/plans/2026-08-10-macro-globals-phase1.md`
-  - `docs/plans/2026-08-10-macro-globals-phase1-progress.md`
   - `docs/command-init-refactor-plan.md`
   - `test-mcp.sh`
 - Bearbeiten:
   - `README.md`: Zeile 8 (Hinweis auf Legacy-DOM-Shell streichen), Zeile 57 (`go run ./cmd/mcp.go` -> `./roderik mcp-headless` / `./roderik.exe mcp-desktop`).
-  - `AGENTS.md`: Einleitung (zwei Betriebsarten statt drei: `agent-client`/`agent-daemon` und MCP-Server `mcp-headless`/`mcp-desktop`), Layout (`cmd/repl*.go`, `internal/macro/`, `internal/ai/` streichen; `cmd/root.go`-Beschreibung auf minimalen Cobra-Einstieg anpassen), Abschnitt "Browser-Betrieb" um REPL-Hinweise (`type`, `--profile` interaktiv, `search`/`elem`/`click`-Hook) bereinigen.
+  - `AGENTS.md`: Einleitung (zwei Betriebsarten statt drei: `agent-client`/`agent-daemon` und MCP-Server `mcp-headless`/`mcp-desktop`), Layout (`cmd/repl*.go` und `internal/ai/` streichen, `internal/macro/` bleibt; `cmd/root.go`-Beschreibung auf minimalen Cobra-Einstieg anpassen), Abschnitt "Browser-Betrieb" um REPL-Hinweise (`type`, `--profile` interaktiv, `search`/`elem`/`click`-Hook) bereinigen.
 
 **Prüfbefehl:**
 ```bash
@@ -336,4 +279,5 @@ grep -rn "ai-profiles\|OPENAI_API_KEY\|RODERIK_MCP_ENABLE_LEGACY_TOOLS\|RunREPL"
 - `browser/` bleibt erhalten, weil `internal/agent/daemon/daemon.go` es für `capture-screenshot` und `capture-pdf` nutzt.
 - `duckduck/` (`cmd/duck.go`) und `cmd/yttrans.go` bleiben erhalten, weil sowohl `agent-client` als auch MCP `agent_run` sie aktiv einbinden.
 - `scripts/direct_review.py` (Python-Review-Skript gegen OpenRouter) ist kein Teil des Go-Binaries; Martin entscheidet separat, ob es im Repo bleibt.
+- `internal/macro/` und `dop251/goja` bleiben unverändert, ebenso die Makro-Dokumentation und `docs/messenger-conversation-export.md`.
 - `examples/` ist ein eigenes Go-Modul und wird von `go build ./...` im Root nicht erfasst; bleibt unverändert.

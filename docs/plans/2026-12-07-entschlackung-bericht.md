@@ -1,6 +1,8 @@
 # Entschlackungsbericht: Roderik auf minimalen Kern reduzieren
 
 Stand: 2026-12-07
+
+Nachtrag 2026-12-07: Die goja-Makro-Engine bleibt ausdrücklich im Projekt (Entscheidung Martin). Die Abschnitte 2.1 und 4 (Punkt 5, goja) sowie die Taskliste zu Makro sind damit gegenstandslos; die Commits zum Makro-Abbau wurden mit 8114f4e zurückgenommen.
 Bezugspunkt: `/root/roderik` (Branch `master`, HEAD `6083e46`, Basisprüfung `go build ./...` und `go vet ./...` grün; `go test` gemäß Vorgabe nicht ausgeführt).
 
 ---
