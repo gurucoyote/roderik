@@ -202,3 +202,27 @@ Für die Vektorentscheidung ändert das nichts, es bestätigt sie: auf dem
 Desktop liegen echte Werte vor, und die gehören nicht gefälscht. Neu ist nur,
 dass unser Start zwei Dinge vom echten Chrome unterscheidet (UA-Zusatz,
 WebGL), und das sind Startfragen, keine JS-Vektoren.
+
+## roderik-5hm: disable-gpu gemessen und entfernt
+
+Messstand: `internal/browserdriver/gpu_bench_browser_test.go`, Test
+`TestMeasureGPUImpact`, gated, headless, gleiche Last in beiden Armen
+(20 Seiten mit 40 Canvas-Rechtecken und `toDataURL`), je drei Läufe pro Arm,
+zwei Messreihen an diesem Tag, Median:
+
+- mit `--disable-gpu`: Start 795 ms / 667 ms, CPU 6020 ms / 15090 ms
+- ohne `--disable-gpu`: Start 707 ms / 608 ms, CPU 5660 ms / 5150 ms
+
+Beide Reihen zeigen dieselbe Richtung: der Schalter kostet Zeit und CPU und
+nimmt dafür WebGL weg. Das Argument, ohne GPU beschleunige `--disable-gpu`,
+hat sich hier nicht bestätigt; der Software-Pfad ist so oder so SwiftShader.
+
+Entscheidung: Flag aus `chromeFlags()` entfernt. Abnahme:
+`TestHeadlessHasWebGL` verlangt einen Kontext in headless; Rotnachweis geführt
+(Flag zurück, Test rot mit "glVendor=none renderer=none"), und
+`TestLaunchOptionsFlagsDefaults` verbietet das Flag jetzt ausdrücklich.
+Gemessener Renderer: "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device
+(Subzero)), SwiftShader driver)".
+
+Grenze: gemessen ohne GPU (WSL-Chromium). Auf einem Host mit echtem DRI-Pfad
+kann der Unterschied anders aussehen; dann gilt dieselbe Messung erneut.

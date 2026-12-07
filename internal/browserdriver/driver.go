@@ -54,7 +54,10 @@ func (o LaunchOptions) chromeFlags() []chromeFlag {
 		{name: "disable-setuid-sandbox"},
 		{name: "no-sandbox"},
 		{name: "no-first-run", values: []string{"true"}},
-		{name: "disable-gpu"},
+		// No --disable-gpu: it removes WebGL entirely, which a page can see,
+		// and measured on 2026-12-07 it saves neither time nor CPU (start
+		// 667 ms against 608 ms, CPU 15090 ms against 5150 ms for the same
+		// workload, ticket roderik-5hm).
 		// Keeps Chrome from setting navigator.webdriver at all, so frames and
 		// new targets are covered too and not just patched pages.
 		{name: "disable-blink-features", values: []string{"AutomationControlled"}},

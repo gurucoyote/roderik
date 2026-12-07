@@ -40,12 +40,15 @@ func TestLaunchOptionsFlagsDefaults(t *testing.T) {
 		"disable-setuid-sandbox",
 		"no-sandbox",
 		"no-first-run",
-		"disable-gpu",
 		"user-data-dir",
 	} {
 		if !slices.Contains(names, want) {
 			t.Errorf("missing flag %q in %v", want, names)
 		}
+	}
+	// --disable-gpu takes WebGL away and measured no gain (roderik-5hm).
+	if slices.Contains(names, "disable-gpu") {
+		t.Errorf("disable-gpu must stay out: it removes WebGL for no measured gain, got %v", names)
 	}
 	if got := flagValue(t, flags, "user-data-dir"); got != "/tmp/profile" {
 		t.Errorf("user-data-dir = %q, want /tmp/profile", got)

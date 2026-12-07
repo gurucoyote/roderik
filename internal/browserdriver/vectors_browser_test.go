@@ -225,6 +225,17 @@ func attachPlainChrome(t *testing.T) *Browser {
 	return b
 }
 
+// A browser without a WebGL context is a strong tell; the launcher must not
+// take it away (ticket roderik-5hm: --disable-gpu removed).
+func TestHeadlessHasWebGL(t *testing.T) {
+	b := launchGated(t)
+	vals := openProbe(t, b, false)
+	if got := vals["glUnmaskedRenderer"]; got == "none" || got == "" {
+		t.Fatalf("no WebGL context in headless: glVendor=%q renderer=%q", vals["glVendor"], got)
+	}
+	t.Logf("headless WebGL renderer: %q", vals["glUnmaskedRenderer"])
+}
+
 // The launcher's default device emulation reports a Mac with Chrome 114 for a
 // Linux Chrome; the user agent has to agree with the platform instead.
 func TestLaunchKeepsRealUserAgent(t *testing.T) {
