@@ -563,6 +563,21 @@ func mcpAgentCommandRegistry() []mcpAgentCommandCapability {
 				`{"command":"fill_form","args":{"selector":"#signup","values":{"Country":"DE"},"submit":true}}`,
 			},
 		},
+		{
+			Command:         "macro",
+			Summary:         "Execute JavaScript (ES5.1) in goja sandbox with 26 browser-automation globals. Prefer load_template() for template-based workflows — templates at ~/.hermes/skills/devops/roderik-goja-automation/templates/",
+			Execution:       "daemon",
+			BackendOverride: false,
+			DaemonAction:    "macro",
+			Params: map[string]any{
+				"code": map[string]any{"type": "string", "required": true, "description": "JS code. Use load_template(name, params) for templates. Globals: open, click, press, mouse_click, fill_form_cdp, analyze_form, evaluate, snapshot, scroll_into_view, settle, wait, sleep, network_idle, retry, get, content, capture_markdown, screenshot, detect_changes, network_list, network_save, load_template, macro, log, assert, now"},
+			},
+			Examples: []string{
+				`{"command":"macro","args":{"code":"open('https://example.com'); network_idle(); evaluate('document.title');"}}`,
+				`{"command":"macro","args":{"code":"load_template('google-flights-search', {FROM:'NRT',TO:'MUC',DATE:'2027-04-28'});"}}`,
+				`{"command":"macro","args":{"code":"retry(function(){click('.search');return detect_changes();},{attempts:3,delay:1000});"}}`,
+			},
+		},
 	}
 	sort.Slice(commands, func(i, j int) bool {
 		return commands[i].Command < commands[j].Command

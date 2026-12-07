@@ -92,6 +92,8 @@ func ParseCommand(args []string) (ParsedCommand, error) {
 		return parseFillFormCDP(args[1:])
 	case "detect-changes":
 		return ParsedCommand{Action: "detect-changes"}, nil
+	case "macro":
+		return parseMacro(args[1:])
 	case "scroll":
 		return parseScroll(args[1:])
 	default:
@@ -712,6 +714,21 @@ func parseFillFormCDP(args []string) (ParsedCommand, error) {
 		"values":   *values,
 		"selector": *selector,
 		"submit":   *submit,
+	}}, nil
+}
+
+func parseMacro(args []string) (ParsedCommand, error) {
+	fs := flag.NewFlagSet("macro", flag.ContinueOnError)
+	fs.SetOutput(ioDiscard{})
+	code := fs.String("code", "", "JavaScript macro code")
+	if err := fs.Parse(args); err != nil {
+		return ParsedCommand{}, err
+	}
+	if *code == "" {
+		return ParsedCommand{}, fmt.Errorf("macro requires --code")
+	}
+	return ParsedCommand{Action: "macro", Params: map[string]any{
+		"code": *code,
 	}}, nil
 }
 
