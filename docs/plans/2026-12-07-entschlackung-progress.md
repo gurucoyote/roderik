@@ -4,9 +4,9 @@ Stand: 2026-12-07 17:00
 
 ## Abgeschlossen
 - [x] Task 1 (roderik-c1z): internal/macro removed, blank import dropped from main.go
+- [x] Task 2 (roderik-tyh): macro action removed from daemon, client parser, MCP registries
 
 ## Noch offen
-- [ ] Task 2 (roderik-tyh): remove macro wiring from daemon, client parser, MCP
 - [ ] Task 3 (roderik-3tp): decouple cmd/mcp.go from internal/ai/tools, drop legacy MCP surface
 - [ ] Task 4 (roderik-4g5): remove REPL mode and REPL-only cobra wrappers
 - [ ] Task 5 (roderik-h2m): remove AI mode and internal/ai
