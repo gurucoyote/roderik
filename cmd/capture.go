@@ -255,14 +255,6 @@ func isJPEGFormat(format string) bool {
 	}
 }
 
-func toFileURI(path string) string {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return path
-	}
-	return "file://" + filepath.ToSlash(abs)
-}
-
 func init() {
 	screenshotFormat = "png"
 	screenshotQuality = 90
