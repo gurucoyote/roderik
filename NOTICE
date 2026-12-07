@@ -1,0 +1,70 @@
+roderik bundles third-party code. This file records whose it is and under which
+licence it is distributed, so that a binary leaving the house carries the
+notices it must carry.
+
+The full licence texts are in the module cache after a build
+($GOMODCACHE/...) and in the repositories of the projects themselves. What
+follows is the notice, not a replacement for the text.
+
+roderik itself is BSD-3-Clause, see LICENSE.
+
+1. dop251/goja
+   Source:  https://github.com/dop251/goja
+   Pinned:  v0.0.0-20260806115107-493f22071ef6
+   Licence: MIT
+   Used as: the JavaScript engine behind the macro action and the macro helper
+            library.
+   Copyright (c) 2016 Dmitry Panov
+   Copyright (c) 2012 Robert Krimen
+
+2. headlesslab/wand (fork of go-rod/rod)
+   Source:  https://github.com/headlesslab/wand
+   Pinned:  v0.1.0-rc.4
+   Licence: MIT
+   Used as: the CDP driver underneath browser/ and internal/desktop.
+   Copyright 2019 Yad Smood
+
+3. mark3labs/mcp-go
+   Source:  https://github.com/mark3labs/mcp-go
+   Pinned:  v0.24.1
+   Licence: MIT
+   Used as: the MCP server transport for mcp-headless and mcp-desktop.
+   Copyright (c) 2024 Anthropic, PBC
+
+4. spf13/cobra and spf13/pflag
+   Source:  https://github.com/spf13/cobra, https://github.com/spf13/pflag
+   Pinned:  v1.8.1, v1.0.5
+   Licence: Apache-2.0 (cobra), BSD-3-Clause (pflag)
+   Used as: the command tree of the binary.
+   Copyright 2013-2023 The Cobra Authors
+   Copyright (c) 2012 Alex Ogier
+
+5. Go standard library and golang.org/x/net, x/sys, x/text
+   Licence: BSD-3-Clause (the Go authors)
+   Used as: everything underneath.
+
+6. Modules of the Go build (all MIT, BSD or Apache-2.0, read from the licence
+   file of each module)
+
+   github.com/PuerkitoBio/goquery v1.6.0        BSD-3-Clause, Copyright (c) 2012-2016, Martin Angers & Contributors
+   github.com/andybalholm/cascadia v1.1.0       BSD-2-Clause, Copyright (c) 2011 Andy Balholm
+   github.com/dlclark/regexp2/v2 v2.5.2         MIT, Copyright (c) Doug Clark
+   github.com/go-sourcemap/sourcemap v2.1.3     BSD-2-Clause, Copyright (c) 2016 The contributors
+   github.com/gofrs/flock v0.12.1               BSD-3-Clause, Copyright (c) 2018-2024 The Gofrs
+   github.com/google/pprof v0.0.0-20230207      Apache-2.0, Copyright The Go Authors
+   github.com/google/uuid v1.6.0                BSD-3-Clause, Copyright (c) 2009,2014 Google Inc.
+   github.com/headlesslab/eventbus v0.1.0       MIT, Copyright 2019 Yad Smood
+   github.com/headlesslab/fetch v0.1.1          MIT, Copyright 2026 headlesslab
+   github.com/headlesslab/lazyjson v0.1.0       MIT, Copyright 2020 Yad Smood
+   github.com/headlesslab/seqdiff v0.1.0        MIT, Copyright 2020 Yad Smood
+   github.com/spf13/cast v1.7.1                 MIT, Copyright (c) 2014 Steve Francia
+   github.com/yosida95/uritemplate/v3 v3.0.2    BSD-3-Clause, Copyright (C) 2016 Kohei YOSHIDA
+
+   Apache-2.0 applies to cobra and pprof; their licence and notice texts must
+   travel with any binary that is redistributed.
+
+7. Build and test only, not part of the binary
+   github.com/stretchr/testify, github.com/google/go-cmp
+   (with kr/pretty, kr/text, pmezard/go-difflib, davecgh/go-spew),
+   github.com/frankban/quicktest, github.com/rogpeppe/go-internal.
+   Verified with `go list -deps ./...`: none of them is linked into roderik.

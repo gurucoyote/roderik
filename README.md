@@ -124,6 +124,12 @@ Commands accepted by `agent_run`, in snake_case:
 - `docs/wsl-windows-legacy.md` - older WSL setup notes
 - `docs/goja-macro-engine-plan.md` and the other macro documents - macro engine
 
+## Licence
+
+Roderik is BSD 3-Clause, Copyright (c) 2026, Guru Coyote. See `LICENSE`.
+Third-party code and the notices it requires are listed in `NOTICE`; the
+Apache-2.0 parts (cobra, pprof) must travel with any redistributed binary.
+
 ## Similar
 
 This is a successor to my earlier attempt, called willbrowser, which was written
