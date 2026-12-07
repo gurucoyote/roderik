@@ -1,9 +1,8 @@
 # Repository Guidelines
 
-Roderik steuert Chrome über das DevTools-Protokoll. Drei Betriebsarten: interaktives
-REPL, agent-client/agent-daemon für Agenten, und zwei MCP-Server (headless, desktop).
-Zielumgebungen sind Linux mit headless Chromium und Windows mit laufendem Desktop-Chrome,
-an das sich der Daemon aus WSL2 anhängt.
+Roderik steuert Chrome über das DevTools-Protokoll. Zwei Betriebsarten: agent-client/agent-daemon
+für Agenten und zwei MCP-Server (headless, desktop). Zielumgebungen sind Linux mit headless
+Chromium und Windows mit laufendem Desktop-Chrome, an das sich der Daemon aus WSL2 anhängt.
 
 ## Build und Test
 
@@ -20,16 +19,16 @@ an das sich der Daemon aus WSL2 anhängt.
 
 ## Layout
 
-- `cmd/` - Cobra-Kommandos. `cmd/root.go` ist der Einstieg ins Browser-Setup (Profile,
-  Launch, Attach, Netzwerk- und Dialog-Events), `cmd/mcp.go` die drei MCP-Server,
-  `cmd/repl*.go` das interaktive REPL, `cmd/agent_client.go` der Daemon-Client.
+- `cmd/` - Cobra-Kommandos. `cmd/root.go` ist nur noch der Einstieg ins Kommando-Gerüst,
+  die Browser-Arbeit liegt im Daemon und in `internal/desktop`; `cmd/mcp.go` die drei
+  MCP-Server, `cmd/agent_client.go` der Daemon-Client, `cmd/agent_daemon.go` der Daemon.
 - `internal/agent/daemon/` - die eigentliche Arbeit: Session, Aktionen, Settle, Netzwerk-,
   Console- und Dialog-Capture.
 - `internal/agent/client/` - Transport und Fehlerbehandlung des Clients.
 - `internal/agent/snapshot/`, `internal/agent/forms/`, `internal/agent/intent/`,
   `internal/markdown/` - Seitenverständnis und Referenzauflösung.
 - `internal/desktop/` - Anhängen an Windows-Chrome, Target-Auswahl, Self-Heal.
-- `internal/macro/` - goja-Makro-Engine; `internal/ai/` - Chat- und Tool-Schicht.
+- `internal/macro/` - goja-Makro-Engine.
 - `browser/` - Screenshot und PDF; `duckduck/` - API-Helfer ohne Browser.
 - `assets/` - Bild- und HTML-Assets für Playbooks und Tests, kein Teil des Binary-Builds.
 - `examples/` - eigenes Go-Modul mit rod-Beispielen; nicht Produktivpfad und von
@@ -90,19 +89,13 @@ PR-Workflow mit Vorlage; committet wird lokal.
 ## Browser-Betrieb
 
 - Zwei Backends: headless Chromium auf Linux (`roderik`, `roderik mcp-headless`) und
-  Desktop-Chrome auf Windows (`roderik.exe --desktop <url>`, `roderik.exe mcp-desktop`).
+  Desktop-Chrome auf Windows (`roderik agent-client --desktop <aktion>`, `roderik.exe mcp-desktop`).
   Das native Binary auf Windows umgeht die WSL-Firewall. Der Kompatibilitätsbefehl
   `roderik mcp` startet den headless Server; Backend-Overrides gehören nicht dazu.
 - Profile liegen unter `user_data` im Appdir-Basisverzeichnis. Ist das Profil gesperrt,
   weicht der Launcher auf ein Wegwerf-Profil aus, dessen Verzeichnis im Deferred-Cleanup
-  entfernt wird. `--profile` wählt ein Profil (ohne Angabe fragt es interaktiv),
-  `--profile-title` setzt den Fenstertitel.
-- Der Anhang an Desktop-Chrome läuft über den Debug-Port 9222. Nach jeder Navigation setzt
-  der Hook das aktive Element zurück, damit `search`, `elem` und `click` dem Desktop-Browser
-  folgen.
-- `type` nimmt mehrere Wörter und entfernt umschließende Quotes. Hängt natives Tippen oder
-  Klicken, wiederholt die CLI die Aktion in Seitenscript (Input-Events, `href`-Navigation),
-  damit die Sitzung bedienbar bleibt.
+  entfernt wird. `--profile` wählt ein Profil, `--profile-title` setzt den Fenstertitel.
+- Der Anhang an Desktop-Chrome läuft über den Debug-Port 9222.
 - Auf `network idle` warten nur Seiten, die das aushalten: kein `MustWaitIdle` gegen
   langlebige Seiten, sonst `context deadline exceeded`.
 - Betrieb und Fehlersuche: `docs/mcp-troubleshooting.md`. Playbooks (Messenger-DOM,

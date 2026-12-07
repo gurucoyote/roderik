@@ -5,8 +5,6 @@ Roderik is a browser automation CLI with two primary layers:
 - `agent-daemon`: long-lived browser/session runtime
 - `agent-client`: command runner that talks to the daemon (auto-starts it when needed)
 
-The legacy interactive DOM-navigation shell still exists, but current development is centered on the agent client/daemon path.
-
 ## Quick Start
 
 ```bash
@@ -54,7 +52,7 @@ From WSL, desktop mode delegates to `roderik.exe` on Windows by default for reli
 Run MCP via:
 
 ```bash
-go run ./cmd/mcp.go
+./roderik mcp-headless      # or: roderik.exe mcp-desktop on Windows
 ```
 
 The MCP server is a thin command bus over the same agent workflow:
