@@ -1,0 +1,118 @@
+# Everything that proves the source: formatting, vet, tests, and the three
+# binaries the project ships.
+#
+# Roderik is a single module. The build is the same command a person uses
+# (go build, CGO off), so a green CI run and a local build produce the same
+# artefact. Browser integration tests stay behind their gate
+# (RODERIK_RUN_BROWSER_TESTS) and therefore do not run here.
+name: build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: auto
+  # Static, so an artefact from a CI run behaves like a download.
+  CGO_ENABLED: "0"
+
+jobs:
+  source:
+    name: gofmt, vet, tests (linux/amd64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: gofmt
+        run: |
+          # examples/ is a separate module and not part of the binary.
+          unformatted=$(gofmt -l $(git ls-files '*.go' ':!examples/*'))
+          if [ -n "$unformatted" ]; then
+            echo "not gofmt'ed:"
+            echo "$unformatted"
+            for f in $unformatted; do gofmt -d "$f" | head -40; done
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      # Socket tests in internal/agent/client bind unix sockets and fail under
+      # the long default TMPDIR on some runners.
+      - name: go test
+        env:
+          TMPDIR: /tmp
+        run: go test ./...
+
+  binaries:
+    name: build ${{ matrix.goos }}/${{ matrix.goarch }}
+    runs-on: ubuntu-latest
+    needs: source
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: windows
+            goarch: amd64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          set -eu
+          if [ "$GOOS" = "windows" ]; then
+            go build -trimpath -o roderik.exe .
+          else
+            go build -trimpath -o roderik .
+          fi
+
+      # The MCP surface is the part a foreign agent depends on, so the smoke
+      # test asks the built binary instead of trusting the source.
+      - name: smoke, MCP tools over stdio
+        if: matrix.goos == 'linux'
+        run: |
+          set -eu
+          printf '%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
+            | timeout 30 ./roderik mcp-headless > tools.json 2>/dev/null
+          for tool in agent_help agent_run shutdown; do
+            grep -q "\"$tool\"" tools.json || { echo "missing tool: $tool"; exit 1; }
+          done
+          cat tools.json
+
+      - name: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: roderik-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: |
+            roderik
+            roderik.exe
+          if-no-files-found: error
+          retention-days: 7

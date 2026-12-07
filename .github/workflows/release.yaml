@@ -1,0 +1,143 @@
+# A tag becomes a release: three binaries with licence, notice and readme, one
+# checksum file, so a download is verifiable and nobody has to build to try
+# roderik.
+#
+# The checks run again here instead of trusting the branch build: a failed test
+# must not become a release.
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: auto
+  CGO_ENABLED: "0"
+
+jobs:
+  check:
+    name: gofmt, vet, tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: gofmt, vet, tests
+        env:
+          TMPDIR: /tmp
+        run: |
+          set -eu
+          # examples/ is a separate module and not part of the binary.
+          unformatted=$(gofmt -l $(git ls-files '*.go' ':!examples/*'))
+          if [ -n "$unformatted" ]; then
+            echo "not gofmt'ed:"
+            echo "$unformatted"
+            for f in $unformatted; do gofmt -d "$f" | head -40; done
+            exit 1
+          fi
+          go vet ./...
+          go test ./...
+
+  build:
+    name: ${{ matrix.target }}
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        # Hyphenated on purpose: an artifact name cannot carry a slash.
+        target: [linux-amd64, linux-arm64, windows-amd64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: build and package
+        env:
+          VERSION: ${{ github.ref_name }}
+          TARGET_RAW: ${{ matrix.target }}
+        run: |
+          set -eu
+          GOOS=${TARGET_RAW%%-*}
+          GOARCH=${TARGET_RAW##*-}
+          export GOOS GOARCH
+          mkdir -p dist/"$VERSION-$TARGET_RAW"
+          out=dist/"$VERSION-$TARGET_RAW"
+          cp README.md LICENSE NOTICE "$out"/
+          if [ "$GOOS" = "windows" ]; then
+            go build -trimpath -o "$out/roderik.exe" .
+            (cd dist && zip -qr "roderik-$VERSION-$TARGET_RAW.zip" "$VERSION-$TARGET_RAW")
+          else
+            go build -trimpath -o "$out/roderik" .
+            (cd dist && tar -czf "roderik-$VERSION-$TARGET_RAW.tar.gz" "$VERSION-$TARGET_RAW")
+          fi
+          ls -l dist
+
+      - name: smoke, the binary answers
+        if: matrix.target == 'linux-amd64'
+        env:
+          VERSION: ${{ github.ref_name }}
+          TARGET_RAW: ${{ matrix.target }}
+        run: |
+          set -eu
+          bin=dist/"$VERSION-$TARGET_RAW"/roderik
+          file "$bin"
+          "$bin" --help | grep -q agent-client
+
+      - name: upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    name: publish the release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: collect the packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: checksums
+        run: |
+          set -eu
+          cd dist
+          ls -l
+          sha256sum ./*.tar.gz ./*.zip > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -eu
+          gh release create "$VERSION" \
+            --repo "$REPO" \
+            --title "$VERSION" \
+            --generate-notes \
+            dist/*.tar.gz dist/*.zip dist/SHA256SUMS

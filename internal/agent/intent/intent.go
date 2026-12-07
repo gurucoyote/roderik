@@ -4,14 +4,14 @@ package intent
 type Intent string
 
 const (
-	IntentSubmitForm    Intent = "submit_form"
-	IntentAcceptCookies Intent = "accept_cookies"
-	IntentAuthAction    Intent = "auth_action"
-	IntentNextStep      Intent = "next_step"
+	IntentSubmitForm     Intent = "submit_form"
+	IntentAcceptCookies  Intent = "accept_cookies"
+	IntentAuthAction     Intent = "auth_action"
+	IntentNextStep       Intent = "next_step"
 	IntentPaginationNext Intent = "pagination_next"
-	IntentDismiss       Intent = "dismiss"
-	IntentSearchField   Intent = "search_field"
-	IntentGeneric       Intent = "generic"
+	IntentDismiss        Intent = "dismiss"
+	IntentSearchField    Intent = "search_field"
+	IntentGeneric        Intent = "generic"
 )
 
 // ValidIntents is the closed set of intents accepted by find-best and act.
@@ -38,15 +38,15 @@ func IsValidIntent(s string) bool {
 
 // Candidate represents a scored element matching an intent.
 type Candidate struct {
-	Score   float64 `json:"score"`
-	Selector string `json:"selector"`
-	Tag     string  `json:"tag,omitempty"`
-	Type    string  `json:"type,omitempty"`
-	Role    string  `json:"role,omitempty"`
-	Name    string  `json:"name,omitempty"`
-	Text    string  `json:"text,omitempty"`
-	Reason  string  `json:"reason,omitempty"`
-	Bounds  *Bounds `json:"bounds,omitempty"`
+	Score    float64 `json:"score"`
+	Selector string  `json:"selector"`
+	Tag      string  `json:"tag,omitempty"`
+	Type     string  `json:"type,omitempty"`
+	Role     string  `json:"role,omitempty"`
+	Name     string  `json:"name,omitempty"`
+	Text     string  `json:"text,omitempty"`
+	Reason   string  `json:"reason,omitempty"`
+	Bounds   *Bounds `json:"bounds,omitempty"`
 }
 
 // Bounds describes the element rectangle.
