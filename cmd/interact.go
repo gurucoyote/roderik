@@ -6,39 +6,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/spf13/cobra"
 	"roderik/internal/browserdriver"
 )
-
-var ClickCmd = &cobra.Command{
-	Use:   "click",
-	Short: "Click on the current element",
-	Run: func(cmd *cobra.Command, args []string) {
-		if err := replClick(args); err != nil {
-			fmt.Println("Error:", err)
-		}
-	},
-}
-
-var RClickCmd = &cobra.Command{
-	Use:   "rclick",
-	Short: "Right click on the current element",
-	Run: func(cmd *cobra.Command, args []string) {
-		if err := replRClick(args); err != nil {
-			fmt.Println("Error:", err)
-		}
-	},
-}
-
-var TypeCmd = &cobra.Command{
-	Use:   "type",
-	Short: "Type text into the current element",
-	Run: func(cmd *cobra.Command, args []string) {
-		if err := replType(args); err != nil {
-			fmt.Println("Error:", err)
-		}
-	},
-}
 
 func navigateViaHrefFallback(clickErr error) bool {
 	if Page == nil {

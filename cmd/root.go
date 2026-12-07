@@ -1360,41 +1360,6 @@ func Box(el *browserdriver.Element) error {
 	return nil
 }
 
-var ClearCmd = &cobra.Command{
-	Use:     "clear",
-	Aliases: []string{"cls"},
-	Short:   "Clear the terminal screen",
-	Long:    `This command will clear the terminal screen.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		if err := replClear(args); err != nil {
-			fmt.Println("Error:", err)
-		}
-	},
-}
-
-var ReloadCmd = &cobra.Command{
-	Use:   "reload",
-	Short: "Reload the current page",
-	Long:  `This command will reload the current page.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		if err := replReload(args); err != nil {
-			fmt.Println("Error:", err)
-		}
-	},
-}
-
-var ExitCmd = &cobra.Command{
-	Use:     "exit",
-	Aliases: []string{"q", "Q", "bye"},
-	Short:   "Exit the application",
-	Long:    `This command will exit the application.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		if err := replExit(args); err != nil {
-			fmt.Println("Error:", err)
-		}
-	},
-}
-
 func findChromeOnWindows() (string, error) {
 	// query the Windows registry for the Chrome path
 	// reg.exe is automatically on PATH under WSL2
