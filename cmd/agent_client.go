@@ -206,7 +206,6 @@ func agentClientActionHelpRegistry() []agentClientActionHelp {
 		{Action: "detect-changes", Summary: "Snapshot DOM fingerprint and compare with previous call", Examples: []string{"roderik agent-client detect-changes"}},
 		{Action: "fill-form-cdp", Summary: "Fill form fields using trusted CDP Input events", Examples: []string{`roderik agent-client fill-form-cdp --values '{"Email":"a@b.com"}'`}},
 		{Action: "scroll-into-view", Summary: "Scroll element into viewport via CDP DOM API", Examples: []string{"roderik agent-client scroll-into-view \"#email\""}},
-		{Action: "macro", Summary: "Execute JavaScript macro in goja sandbox with Roderik commands as globals", Examples: []string{`roderik agent-client macro --code "open('https://example.com'); return snapshot();"`}},
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i].Action < entries[j].Action

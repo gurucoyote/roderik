@@ -72,15 +72,7 @@ var (
 	}
 	daemonEnsureMutationCounter = ensureMutationCounter
 	daemonReadSettleState       = readSettleState
-
-	// macroHandler is registered by the internal/macro package via RegisterMacroHandler.
-	macroHandler func(context.Context, protocol.Request, *Session, Config) protocol.Response
 )
-
-// RegisterMacroHandler registers the macro handler from internal/macro.
-func RegisterMacroHandler(fn func(context.Context, protocol.Request, *Session, Config) protocol.Response) {
-	macroHandler = fn
-}
 
 type Config struct {
 	Session      string
@@ -583,11 +575,6 @@ func dispatchRequest(ctx context.Context, req protocol.Request, session *Session
 		return handleNetworkIdle(ctx, req, session, cfg)
 	case "allow-downloads":
 		return handleAllowDownloads(ctx, req, session, cfg)
-	case "macro":
-		if macroHandler != nil {
-			return macroHandler(ctx, req, session, cfg)
-		}
-		return errorResponse(req.ID, fmt.Errorf("macro engine not registered"))
 	default:
 		return errorResponse(req.ID, fmt.Errorf("unknown action %q", req.Action))
 	}
@@ -597,12 +584,6 @@ func DispatchRequest(ctx context.Context, session *Session, cfg Config, req prot
 	return withSessionOpLock(session, func() protocol.Response {
 		return dispatchRequestWithTrace(ctx, req, session, cfg, nil)
 	})
-}
-
-// DispatchRequestUnlocked dispatches a request WITHOUT acquiring the session lock.
-// Used by macro engine globals running inside an already-locked dispatch.
-func DispatchRequestUnlocked(ctx context.Context, session *Session, cfg Config, req protocol.Request) protocol.Response {
-	return dispatchRequestWithTrace(ctx, req, session, cfg, nil)
 }
 
 func dispatchRequestWithTrace(ctx context.Context, req protocol.Request, session *Session, cfg Config, server *Server) (resp protocol.Response) {
@@ -730,7 +711,6 @@ func daemonSupportedActions() []string {
 		"analyze-form",
 		"fill-form",
 		"network-idle",
-		"macro",
 	}
 }
 
