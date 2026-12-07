@@ -1,30 +1,32 @@
-# Entschlackung Fortschritt
+# Entschlackung progress
 
-Stand: 2026-12-07 18:10
+State: 2026-12-07 18:38
 
-## Entscheidung
+## Decision
 - The goja macro engine stays (Martin, 2026-12-07). Commits 69002a3 and 260e52a
   were reverted with 8114f4e; tickets roderik-c1z and roderik-tyh are cancelled.
 
-## Abgeschlossen
+## Done
 - [x] Task 3 (roderik-3tp): cmd/mcp.go decoupled from internal/ai/tools, legacy MCP surface removed (579ad1b)
+- [x] Task 4 (roderik-4g5): REPL mode and REPL-only cobra wrappers removed (3a2a42e)
+- [x] Task 5 (roderik-h2m): AI mode, cmd/ai* and internal/ai removed (3a2a42e)
+- [x] Task 6 (roderik-k52): orphaned legacy helpers removed (8db61ad)
+- [x] Task 7 (roderik-529): netlog, capture, httpd, state removed (6204766)
+- [x] Task 8 (roderik-c4y): cmd/root.go shrunk to 28 lines, help shows core commands only (see git log)
+- [x] Task 9 (roderik-76m): go.mod cleaned, goja kept, windows build green (eaf022b)
+- [x] Task 10 (roderik-wor): docs cleaned, AGENTS.md and README.md updated (59deeac)
 
-## Entfallen
+## Cancelled
 - [x] Task 1 (roderik-c1z): cancelled, macro engine stays
 - [x] Task 2 (roderik-tyh): cancelled, macro wiring stays
 
-## Noch offen
-- [ ] Task 4 (roderik-4g5): remove REPL mode and REPL-only cobra wrappers
-- [ ] Task 5 (roderik-h2m): remove AI mode and internal/ai
-- [ ] Task 6 (roderik-k52): remove orphaned legacy helpers in cmd
-- [ ] Task 7 (roderik-529): remove legacy root subcommands netlog, capture, httpd, state
-- [ ] Task 8 (roderik-c4y): shrink cmd/root.go to minimal cobra container
-- [ ] Task 9 (roderik-76m): clean go.mod/go.sum (goja stays), verify windows cross build
-- [ ] Task 10 (roderik-wor): clean AI/REPL docs, update AGENTS.md and README.md
+## Open
+- nichts. Open decision: scripts/direct_review.py (OpenRouter script) stays for now.
 
 ## Build-Status
-- `go build ./...` - PASS (after revert 8114f4e)
-- `go vet ./...` - PASS (after revert 8114f4e)
+- `go build ./...` - PASS
+- `go vet ./...` - PASS
+- `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build` - PASS
 - `go test ./...` - not run (user directive)
 
-## Naechster Task: roderik-4g5 (Task 4)
+## Next task: none, all tickets closed
