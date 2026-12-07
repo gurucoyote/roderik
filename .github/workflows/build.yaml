@@ -92,9 +92,11 @@ jobs:
           fi
 
       # The MCP surface is the part a foreign agent depends on, so the smoke
-      # test asks the built binary instead of trusting the source.
+      # test asks the built binary instead of trusting the source. Only the
+      # native target can be executed on the runner; linux/arm64 would need an
+      # emulator.
       - name: smoke, MCP tools over stdio
-        if: matrix.goos == 'linux'
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
         run: |
           set -eu
           printf '%s\n' \
