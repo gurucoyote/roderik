@@ -1,6 +1,9 @@
 package browserdriver
 
 import (
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -109,6 +112,36 @@ func TestLaunchOptionsFlagsEmptyUserDataDir(t *testing.T) {
 		if name == "user-data-dir" {
 			t.Fatal("empty user-data-dir must be left out")
 		}
+	}
+}
+
+// The headless user agent must be the one Chrome itself would report: same
+// platform token, major version from the binary, no "Headless" anywhere.
+func TestHeadlessUserAgentTemplate(t *testing.T) {
+	dir := t.TempDir()
+	fake := filepath.Join(dir, "fakechrome")
+	script := "#!/bin/sh\necho 'Chromium 144.0.7559.132'\n"
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake: %v", err)
+	}
+	if got := browserMajorVersion(fake); got != "144" {
+		t.Fatalf("browserMajorVersion = %q, want 144", got)
+	}
+	ua := headlessUserAgent(fake)
+	if ua == "" {
+		t.Skipf("no template for %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+	if strings.Contains(ua, "Headless") {
+		t.Errorf("user agent still says Headless: %q", ua)
+	}
+	if !strings.Contains(ua, "Chrome/144.0.0.0") {
+		t.Errorf("user agent has no Chrome/144.0.0.0: %q", ua)
+	}
+	if missing := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(ua, "Mozilla/5.0", ""), "AppleWebKit/537.36 (KHTML, like Gecko)", "")); missing == "" {
+		t.Errorf("user agent is empty after trimming")
+	}
+	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" && !strings.Contains(ua, "X11; Linux x86_64") {
+		t.Errorf("linux/amd64 agent has the wrong platform token: %q", ua)
 	}
 }
 

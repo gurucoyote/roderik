@@ -5,6 +5,8 @@ package browserdriver
 
 import (
 	"fmt"
+	"os/exec"
+	"runtime"
 	"strings"
 
 	"github.com/headlesslab/wand"
@@ -96,6 +98,61 @@ func applyLaunchFlags(l *launcher.Launcher, opts LaunchOptions) *launcher.Launch
 	return l
 }
 
+// uaTemplates holds the user-agent Chrome itself reports, with %s for the
+// major version. Headless inserts "HeadlessChrome/" instead of "Chrome/",
+// which any page can read; the launcher therefore starts headless browsers
+// with this very string. Only platforms listed here get the override: a wrong
+// platform token would be a worse tell than the headless marker.
+var uaTemplates = map[string]string{
+	"linux/amd64":   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/%s.0.0.0 Safari/537.36",
+	"linux/arm64":   "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/%s.0.0.0 Safari/537.36",
+	"windows/amd64": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/%s.0.0.0 Safari/537.36",
+	"darwin/amd64":  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/%s.0.0.0 Safari/537.36",
+	"darwin/arm64":  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/%s.0.0.0 Safari/537.36",
+}
+
+// browserMajorVersion reads the major version from `<bin> --version`, e.g.
+// "Chromium 144.0.7559.132" or "Google Chrome 144.0.7559.132".
+func browserMajorVersion(bin string) string {
+	out, err := exec.Command(bin, "--version").Output()
+	if err != nil {
+		return ""
+	}
+	for _, field := range strings.Fields(string(out)) {
+		parts := strings.SplitN(field, ".", 2)
+		if len(parts) == 2 && isDigits(parts[0]) {
+			return parts[0]
+		}
+	}
+	return ""
+}
+
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// headlessUserAgent returns the real Chrome user agent for this platform and
+// binary, or "" when the platform is unknown (then no override is applied).
+func headlessUserAgent(bin string) string {
+	tmpl, ok := uaTemplates[runtime.GOOS+"/"+runtime.GOARCH]
+	if !ok {
+		return ""
+	}
+	major := browserMajorVersion(bin)
+	if major == "" {
+		return ""
+	}
+	return fmt.Sprintf(tmpl, major)
+}
+
 // Launch starts a browser process and connects to it.
 func Launch(opts LaunchOptions) (*Browser, error) {
 	bin := opts.Bin
@@ -109,6 +166,13 @@ func Launch(opts LaunchOptions) (*Browser, error) {
 
 	l := applyLaunchFlags(launcher.New().Bin(bin), opts)
 	l = l.Headless(opts.Headless)
+	if opts.Headless {
+		// Headless runs report "HeadlessChrome" in the user agent; the real
+		// string keeps the page from seeing the mode (measured 2026-12-07).
+		if ua := headlessUserAgent(bin); ua != "" {
+			l = l.Set("user-agent", ua)
+		}
+	}
 
 	controlURL, err := l.Launch()
 	if err != nil {

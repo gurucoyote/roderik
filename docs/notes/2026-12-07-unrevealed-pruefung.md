@@ -158,9 +158,25 @@ Nebenbefund, der mehr wert war als jeder neue Vektor: `Launch` rief
 navigator.platform "Linux x86_64" und einem echten Chrome 144. Jetzt:
 "HeadlessChrome/144.0.0.0 ... X11; Linux x86_64".
 
-Offen, eigener Vektor auf Startebene: der User-Agent enthält in headless
-"HeadlessChrome". Das ist kein JS-Patch, sondern eine Startfrage
-(Headless-Variante oder --user-agent); nicht umgesetzt.
+Startfrage, inzwischen geklärt: der User-Agent trug in headless
+"HeadlessChrome". Gemessen mit `TestMeasureHeadlessUserAgent` auf localhost
+(UA-Client-Hints gibt es nur im sicheren Kontext):
+
+- bare `--headless`: UA "HeadlessChrome/144.0.0.0", brands "Not(A:Brand/8
+  Chromium/144", platform "Linux"
+- `--headless=new`: identisch. Die neue Headless-Variante nimmt den Zusatz
+  also nicht weg, der billige Weg fällt aus.
+- `--user-agent=<echter UA>`: UA "Chrome/144.0.0.0"; brands und platform
+  unverändert. Der Override verfälscht die Client Hints nicht.
+
+Umsetzung: `headlessUserAgent` in `driver.go` baut den echten String aus
+Plattform (linux/amd64, linux/arm64, windows/amd64, darwin/amd64, darwin/arm64)
+und der Hauptversion aus `<bin> --version`; unbekannte Plattformen bekommen
+keinen Override, weil ein falsches Plattform-Wort ein schlimmeres Merkmal wäre
+als der Headless-Zusatz. Abnahme: `TestHeadlessUserAgentTemplate` (Vorlage),
+`TestHeadlessUserAgentHasNoHeadlessMark` (echter Lauf, Client Hints müssen
+bleiben), Rotnachweis geführt (Override entfernt, UA trägt wieder
+HeadlessChrome).
 
 Abnahme, die daraus wurde: `TestStealthPatchKeepsRealValues` vergleicht beide
 Seiten über alle Werte und schlägt fehl, sobald der Patch einen echten Wert
