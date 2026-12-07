@@ -278,6 +278,6 @@ grep -rn "ai-profiles\|OPENAI_API_KEY\|RODERIK_MCP_ENABLE_LEGACY_TOOLS\|RunREPL"
 
 - `browser/` bleibt erhalten, weil `internal/agent/daemon/daemon.go` es für `capture-screenshot` und `capture-pdf` nutzt.
 - `duckduck/` (`cmd/duck.go`) und `cmd/yttrans.go` bleiben erhalten, weil sowohl `agent-client` als auch MCP `agent_run` sie aktiv einbinden.
-- `scripts/direct_review.py` (Python-Review-Skript gegen OpenRouter) ist kein Teil des Go-Binaries; Martin entscheidet separat, ob es im Repo bleibt.
+- `scripts/direct_review.py` wurde auf Martins Entscheidung vom 2026-12-07 entfernt (Planner ersetzt es).
 - `internal/macro/` und `dop251/goja` bleiben unverändert, ebenso die Makro-Dokumentation und `docs/messenger-conversation-export.md`.
 - `examples/` ist ein eigenes Go-Modul und wird von `go build ./...` im Root nicht erfasst; bleibt unverändert.

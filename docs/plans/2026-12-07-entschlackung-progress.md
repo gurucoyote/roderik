@@ -21,7 +21,7 @@ State: 2026-12-07 18:38
 - [x] Task 2 (roderik-tyh): cancelled, macro wiring stays
 
 ## Open
-- nichts. Open decision: scripts/direct_review.py (OpenRouter script) stays for now.
+- nichts offen. scripts/direct_review.py removed on 2026-12-07 (Martin: the planner replaces it).
 
 ## Build-Status
 - `go build ./...` - PASS

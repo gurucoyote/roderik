@@ -33,8 +33,7 @@ Chromium und Windows mit laufendem Desktop-Chrome, an das sich der Daemon aus WS
 - `assets/` - Bild- und HTML-Assets für Playbooks und Tests, kein Teil des Binary-Builds.
 - `examples/` - eigenes Go-Modul mit rod-Beispielen; nicht Produktivpfad und von
   `go build ./...` im Root nicht erfasst.
-- `scripts/` - `scripts/win-roderik-client` für den Aufruf aus Windows,
-  `scripts/direct_review.py` für Einzelprüfungen.
+- `scripts/` - `scripts/win-roderik-client` für den Aufruf aus Windows.
 - `docs/` - `docs/plans/` für Vorhaben samt Fortschrittsdatei, `docs/notes/` für Befunde,
   dazu die Betriebsdokumente (siehe Browser-Betrieb).
 - `test/` - ein Shell-Harness (`test/desktop-reliability-harness.sh`), keine Fixtures.
