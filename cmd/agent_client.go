@@ -41,10 +41,12 @@ This is the primary automation interface for Roderik.
 
 Browser-coupled actions:
   open, snapshot, click, fill, type, press, wait, get, content, evaluate,
-  pages, use, sync, close-tab, close-empty, cleanup, bring-to-front, close
+  pages, use, sync, close-tab, close-empty, cleanup, bring-to-front, close,
+  mouse-move, mouse-click, scroll-into-view, settle, detect-changes,
+  find-best, act, analyze-form, fill-form, fill-form-cdp, macro, ping
 
-Capture/network actions:
-  network-list, network-save, network-set-logging
+Network actions:
+  network-list, network-save, network-set-logging, allow-downloads
 
 Client-only actions (no browser/daemon required):
   duck, yttrans`,
