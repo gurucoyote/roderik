@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/headlesslab/wand/lib/launcher"
 )
 
 func flagNames(flags []chromeFlag) []string {
@@ -104,5 +106,48 @@ func TestLaunchOptionsFlagsEmptyUserDataDir(t *testing.T) {
 		if name == "user-data-dir" {
 			t.Fatal("empty user-data-dir must be left out")
 		}
+	}
+}
+
+// Chrome sets navigator.webdriver when it starts with automation switches. The
+// switch is --enable-automation plus a blink feature; turning the feature off
+// keeps the marker from being set at all, which covers frames and new targets
+// that a page patch never reaches.
+func TestLaunchOptionsFlagsStealthStart(t *testing.T) {
+	flags := LaunchOptions{UserDataDir: "/tmp/profile"}.chromeFlags()
+	if got := flagValue(t, flags, "disable-blink-features"); got != "AutomationControlled" {
+		t.Errorf("disable-blink-features = %q, want AutomationControlled", got)
+	}
+}
+
+// --enable-automation is the marker itself, so an extra arg asking for it must
+// not survive, while the other extra args do.
+func TestLaunchOptionsFlagsDropEnableAutomation(t *testing.T) {
+	opts := LaunchOptions{
+		UserDataDir: "/tmp/profile",
+		ExtraArgs:   []string{"enable-automation", "window-size=1280,720"},
+	}
+	for _, name := range flagNames(opts.chromeFlags()) {
+		if name == "enable-automation" {
+			t.Fatalf("enable-automation must be dropped, got %v", flagNames(opts.chromeFlags()))
+		}
+	}
+	if got := flagValue(t, opts.chromeFlags(), "window-size"); got != "1280,720" {
+		t.Errorf("other extra args must survive, window-size = %q", got)
+	}
+}
+
+// The launcher ships --enable-automation in its own defaults, so the flag list
+// alone is not enough: the launcher has to lose the switch as well.
+func TestApplyLaunchFlagsDeletesLauncherDefault(t *testing.T) {
+	l := applyLaunchFlags(launcher.New(), LaunchOptions{UserDataDir: "/tmp/profile"})
+	if l.Has("enable-automation") {
+		t.Fatal("launcher still carries --enable-automation from its defaults")
+	}
+	if got := l.Get("disable-blink-features"); got != "AutomationControlled" {
+		t.Errorf("disable-blink-features = %q, want AutomationControlled", got)
+	}
+	if got := l.Get("user-data-dir"); got != "/tmp/profile" {
+		t.Errorf("user-data-dir = %q, want /tmp/profile", got)
 	}
 }

@@ -209,6 +209,21 @@ func TestBrowserSmoke(t *testing.T) {
 		}
 	})
 
+	// The launch switch has to work without any page patch: this page runs with
+	// stealth off, so only --disable-blink-features keeps the marker away.
+	t.Run("webdriver-without-page-patch", func(t *testing.T) {
+		page := smokePage(t, b, srv.URL)
+		res, err := page.Eval(`() => ({isTrue: navigator.webdriver === true, kind: typeof navigator.webdriver})`)
+		if err != nil {
+			t.Fatalf("eval: %v", err)
+		}
+		got := res.Value.Map()
+		t.Logf("typeof navigator.webdriver = %q without a page patch", got["kind"].Str())
+		if got["isTrue"].Bool() {
+			t.Fatal("navigator.webdriver is true on a page without a patch; the launch switch is missing")
+		}
+	})
+
 	t.Run("network-events", func(t *testing.T) {
 		page := smokePage(t, b, srv.URL)
 		if err := (proto.NetworkEnable{}).Call(page); err != nil {

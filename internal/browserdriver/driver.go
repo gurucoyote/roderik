@@ -55,6 +55,9 @@ func (o LaunchOptions) chromeFlags() []chromeFlag {
 		{name: "no-sandbox"},
 		{name: "no-first-run", values: []string{"true"}},
 		{name: "disable-gpu"},
+		// Keeps Chrome from setting navigator.webdriver at all, so frames and
+		// new targets are covered too and not just patched pages.
+		{name: "disable-blink-features", values: []string{"AutomationControlled"}},
 	}
 	if dir := strings.TrimSpace(o.UserDataDir); dir != "" {
 		flags = append(flags, chromeFlag{name: "user-data-dir", values: []string{dir}})
@@ -68,6 +71,10 @@ func (o LaunchOptions) chromeFlags() []chromeFlag {
 			continue
 		}
 		name, value, hasValue := strings.Cut(extra, "=")
+		if name == "enable-automation" {
+			// The switch is the bot marker itself, never accepted.
+			continue
+		}
 		flag := chromeFlag{name: name}
 		if hasValue {
 			flag.values = []string{value}
@@ -75,6 +82,15 @@ func (o LaunchOptions) chromeFlags() []chromeFlag {
 		flags = append(flags, flag)
 	}
 	return flags
+}
+
+// applyLaunchFlags hands the flag list to the launcher.
+func applyLaunchFlags(l *launcher.Launcher, opts LaunchOptions) *launcher.Launcher {
+	l = l.Delete("enable-automation")
+	for _, flag := range opts.chromeFlags() {
+		l = l.Set(flags.Flag(flag.name), flag.values...)
+	}
+	return l
 }
 
 // Launch starts a browser process and connects to it.
@@ -88,10 +104,7 @@ func Launch(opts LaunchOptions) (*Browser, error) {
 		bin = found
 	}
 
-	l := launcher.New().Bin(bin)
-	for _, flag := range opts.chromeFlags() {
-		l = l.Set(flags.Flag(flag.name), flag.values...)
-	}
+	l := applyLaunchFlags(launcher.New().Bin(bin), opts)
 	l = l.Headless(opts.Headless)
 
 	controlURL, err := l.Launch()
